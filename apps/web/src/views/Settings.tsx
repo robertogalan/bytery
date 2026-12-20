@@ -24,10 +24,12 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
   const [cfg, setCfg] = useState(p.deploy.config), [secret, setSecret] = useState<Record<string, string>>({});
   const cfgKey = JSON.stringify(p.deploy.config);
   useEffect(() => { setCfg(JSON.parse(cfgKey) as Record<string, string>); setSecret({}); }, [d.id, cfgKey]);
-  const secrets = d.fields.filter(f => f.secret), connected = p.deploy.connected;
+  const secrets = d.fields.filter(f => f.secret), stored = p.deploy.connected;
   const [checks, setChecks] = useState<DeployCheck[] | null>(null);
-  useEffect(() => setChecks(null), [d.id]);
   const test = async () => { setChecks(await api.checkDeploy(p.id)); };
+  // A provider that signs in on this machine has no stored secret to go by, so the page asks the server whether the sign-in works.
+  useEffect(() => { setChecks(null); if (d.connect && !stored && p.deploy.provider === d.id) void api.checkDeploy(p.id).then(setChecks, () => {}); }, [d.id, d.connect, stored, p.id, p.deploy.provider]);
+  const signedIn = !!d.connect && !stored && !!checks?.length && checks.every(c => c.ok), connected = stored || signedIn;
 
   async function save() {
     const values = Object.fromEntries(secrets.map(f => [f.key, (secret[f.key] ?? '').trim()]).filter(([, v]) => v));
@@ -52,7 +54,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
           {d.fields.map(f => {
             const id = `pf-${f.key}`, long = f.placeholder?.startsWith('-----');
             if (!f.secret) return <TextField key={f.key} label={f.label} id={id} mono value={cfg[f.key] ?? ''} placeholder={f.placeholder} spellCheck={false} autoComplete="off" onChange={v => setCfg({ ...cfg, [f.key]: v })} />;
-            const props = { className: 'input mono', id, value: secret[f.key] ?? '', placeholder: connected ? 'Stored. Enter a new one to replace it.' : f.placeholder ?? 'Stored encrypted, never shown again.', spellCheck: false };
+            const props = { className: 'input mono', id, value: secret[f.key] ?? '', placeholder: stored ? 'Stored. Enter a new one to replace it.' : f.placeholder ?? 'Stored encrypted, never shown again.', spellCheck: false };
             return (
               <Field key={f.key} label={f.label} id={id} className={long ? 'span2' : undefined}>
                 {long ? <textarea {...props} rows={3} onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} /> : <input {...props} type="password" autoComplete="off" onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} />}
@@ -61,7 +63,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
           })}
         </div>
         {secrets.length > 0 && <p className="hint">Secrets are stored encrypted on this server and never shown again.{d.id === 'vercel' ? ' The Hobby plan is for personal, non-commercial projects.' : ''}</p>}
-        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (connected ? 'Save changes' : d.connect ? 'Save' : `Save and connect ${d.name}`) : 'Save'}</Btn>{(connected || d.connect) && <Btn onClick={test}>Test the connection</Btn>}{connected && d.connect && <Btn onClick={async () => { await api.removeSecrets(p.id); setChecks(null); toast(`The stored token is gone. ${d.name} now uses the sign-in of this machine.`); }}>Remove the stored token</Btn>}</div>
+        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (stored ? 'Save changes' : d.connect ? 'Save' : `Save and connect ${d.name}`) : 'Save'}</Btn>{(connected || d.connect) && <Btn onClick={test}>Test the connection</Btn>}{stored && d.connect && <Btn onClick={async () => { await api.removeSecrets(p.id); setChecks(null); toast(`The stored token is gone. ${d.name} now uses the sign-in of this machine.`); }}>Remove the stored token</Btn>}</div>
         {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">Saved. This provider has no connection test.</p>)}
       </> : <p className="muted">Nothing to set up. Tasks stop at the pull request, and you merge and deploy yourself.</p>}
     </form>

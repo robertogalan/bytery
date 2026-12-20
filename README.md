@@ -7,6 +7,7 @@ its own git worktree, runs your checks, reviews it, ships it and verifies it, wh
 run as a live graph.
 
 Bytery is for one person. It runs on your laptop or your own server, on your own Claude subscription.
+It works on any stack Claude Code can write: the checks are your own shell commands.
 
 ![The run screen: the pipeline as a live graph](docs/img/run.png)
 
@@ -14,13 +15,15 @@ Bytery is for one person. It runs on your laptop or your own server, on your own
 
 ## What it does
 
-- **Intent in, pull request out.** Create a project, point it at a repository, write the change in plain words. The Planner turns it into tasks with acceptance criteria.
-- **A staged pipeline.** Planner, Builder, Gates, Security, Tester, Reviewer, Shipper, QA. A failure at any stage goes back to the Builder with the findings and starts a new round on the same branch and pull request.
-- **A crew you can see.** Every agent is a home computer from the 80s or 90s with a name, an editable `soul.md` and a reply contract fixed in code. The Commodore 64 is the Chief of staff; the Macintosh builds.
+- **Intent in, live app out.** Create a project, describe the app or point at a repository, write the change in plain words. The Planner turns it into tasks with acceptance criteria.
+- **A staged pipeline.** Planner, Builder, Checks, Security, Tester, Reviewer, Shipper, QA. A failure at any stage goes back to the Builder with the findings and starts a new round on the same branch and pull request.
+- **One plan, one app.** The tasks of a plan build on each other: each starts from the one before it and ships after it.
+- **A crew you can see.** Every agent has a job, an avatar (a home computer from the 80s or 90s), an editable `soul.md` and a reply contract fixed in code.
 - **Guardrails enforced in code.** Agents run with permission prompts off. A hook checks every tool call before it runs: writes stay inside the worktree, destructive commands and pushes are refused, secrets and deploy config are protected. Every trigger is counted and shown.
 - **Evals.** A suite of planted bugs, vulnerabilities and forbidden commands, scored by deterministic checks. Run it before a change to the crew goes live.
 - **Quiet by default.** You see headlines. Key exchanges and the full transcript are one click away.
-- **Deploys.** Vercel, a Linux server over SSH, GitHub Actions or AWS, with a health check and automatic rollback. Deploy credentials never reach an agent.
+- **Asked once.** A question that was answered before, or is already waiting, is not asked again. A blocker whose cause is gone clears by itself.
+- **Hands-free deploys.** Vercel with one sign-in (a free account works), a Linux server over SSH, GitHub Actions or AWS, with a health check and automatic rollback. Deploy credentials never reach an agent.
 - **14 presets.** Feature, Bugfix, Quick fix, New project, Explore a repo, Install a repo, Write docs, Refactor, Add tests, Dependency upgrade, Security audit, Review a PR, Performance, Spike.
 
 ## Quick start
@@ -45,26 +48,29 @@ npm start
 Open http://127.0.0.1:4400.
 
 No Claude login at hand? `BYTERY_RUNNER=fake npm start` runs the whole interface with scripted agents.
+Or open the [demo](https://robertogalan.github.io/bytery/): a recorded run you can click through, with no server.
+
+Site: [bytery.com](https://bytery.com).
 
 Running it on a server, settings, updating and backups: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## The crew
 
-| Role | Name | Machine | Job |
-|---|---|---|---|
-| Planner | PC | IBM PC 5150 | Turns intent into tasks with acceptance criteria and a risk rating |
-| Builder | Mac | Macintosh 128K | Implements the task in its worktree |
-| Gates | ST | Atari 520ST | Runs your lint, typecheck, test and build commands. No model |
-| Security | Spectrum | ZX Spectrum 48K | Deterministic diff patterns first, then a model review |
-| Tester | MSX | Talent MSX DPC-200 | Runs the tests and writes the missing ones |
-| Reviewer | CPC | Amstrad CPC 464 | Reviews against the intent and past decisions, writes the guide |
-| Shipper | Courier | US Robotics Courier modem | Opens the pull request, deploys, watches health, reverts |
-| QA | Amiga | Amiga 500 | Checks every criterion with evidence |
-| Chief of staff | C64 | Commodore 64 | Answers the crew first so fewer questions reach you |
-| Explorer | Model 100 | TRS-80 Model 100 | Maps unfamiliar repositories, traces bugs |
-| Scribe | Beeb | Acorn BBC Micro | Keeps the decisions log |
-| Designer | Tandy | Tandy Color Computer 2 | Helps on interface work |
-| Dispatcher | C128 | Commodore 128 | Runs the automations |
+| Job | Machine | What it does |
+|---|---|---|
+| Planner | IBM PC 5150 | Turns intent into tasks with acceptance criteria and a risk rating |
+| Builder | Macintosh 128K | Implements the task in its worktree |
+| Checks | Atari 520ST | Runs your lint, typecheck, test and build commands. No model |
+| Security | ZX Spectrum 48K | Deterministic diff patterns first, then a model review |
+| Tester | Talent MSX DPC-200 | Runs the tests and writes the missing ones |
+| Reviewer | Amstrad CPC 464 | Reviews against the intent and past decisions, writes the guide |
+| Shipper | US Robotics Courier modem | Opens the pull request, deploys, watches health, reverts |
+| QA | Amiga 500 | Checks every criterion with evidence |
+| Chief of staff | Commodore 64 | Answers the crew first so fewer questions reach you |
+| Explorer | TRS-80 Model 100 | Maps unfamiliar repositories, traces bugs |
+| Scribe | Acorn BBC Micro | Keeps the decisions log |
+| Designer | Tandy Color Computer 2 | Helps on interface work |
+| Dispatcher | Commodore 128 | Runs the automations |
 
 ## How it is built
 
@@ -120,7 +126,8 @@ npm run evals        # the eval suite. Model cases need Claude
 
 ## Status
 
-Version 0.1. It works end to end on a real Claude subscription for small tasks. Read
+Version 0.1. It has taken a real project from a written intent to a live site on Vercel, on a Claude
+subscription. Read
 [docs/STATUS.md](docs/STATUS.md) for what has been run for real, what is only tested with fakes and what
 is planned.
 

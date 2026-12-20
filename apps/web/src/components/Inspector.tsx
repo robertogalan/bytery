@@ -65,7 +65,7 @@ export const Inspector = memo(function Inspector({ task, project, detail, steps,
 
   const qa = ag.qa?.role ?? 'QA';
   const nothing = loading ? '' : support ? (worked ? `${name} has written nothing on this task yet.` : `${name} was not needed on this task.`)
-    : st === 'running' ? 'Working on it.' : st === 'skip' ? `${name} is not part of this preset.` : st === 'prev' ? `${name} finished in round 1. Nothing to redo.` : hiddenByLevel ? 'Nothing at this level.' : `Nothing yet. ${name} has not started.`;
+    : st === 'running' ? 'Working on it.' : st === 'skip' ? `${name} is not part of this preset.` : st === 'prev' ? `${name} finished in round 1. Nothing to redo.` : hiddenByLevel ? 'Nothing at this level.' : task.needs && task.at === sel && (task.state === 'Inbox' || task.state === 'Blocked') ? `${name} asked you a question and waits for the answer.` : `Nothing yet. ${name} has not started.`;
   return (
     <section className="panel" aria-label={`Inspector: ${name}`}>
       <div className="insp-head">

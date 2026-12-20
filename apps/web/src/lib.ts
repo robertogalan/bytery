@@ -83,6 +83,8 @@ export function statusOf(task: Task, steps: Step[], round: number, stage: StageI
   if (round > 1 && runs.includes('builder') && STAGES.indexOf(stage) < STAGES.indexOf('builder')) return 'prev';
   return 'pending';
 }
+/** The stage a task stopped at to ask the user something, before that stage wrote anything. */
+export const asking = (task: Task, stage: AgentId, st: NodeStatus) => st === 'pending' && !!task.needs && task.at === stage && (task.state === 'Inbox' || task.state === 'Blocked');
 export const stripClass = (st: NodeStatus) => st === 'pass' || st === 'prev' ? 'done' : st === 'running' ? 'now' : st === 'fail' ? 'fail' : st === 'skip' ? 'skip' : '';
 export const criteriaMet = (t: Task) => t.criteria.filter(c => c.met === true).length;
 export const prLabel = (pr: string) => { const m = pr.match(/(\d+)\/?$/); return /^https?:/.test(pr) && m ? `#${m[1]}` : pr; };

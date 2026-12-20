@@ -79,7 +79,7 @@ describe('provider registry', () => {
   });
 
   it('carries the UI info', () => {
-    expect(PROVIDER_INFO.vercel).toMatchObject({ name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested' });
+    expect(PROVIDER_INFO.vercel).toMatchObject({ name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'ready' });
     expect(PROVIDER_INFO.vercel.steps).toHaveLength(4);
     expect(PROVIDER_INFO.ssh).toMatchObject({ name: 'Linux server', tag: 'SSH', status: 'ready' });
     expect(PROVIDER_INFO.actions).toMatchObject({ name: 'GitHub Actions', tag: 'Workflow', status: 'ready' });

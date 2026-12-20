@@ -2,7 +2,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { STAGES, SUPPORT } from '../core.ts';
 import type { AgentId, StageId, Step, Task } from '../core.ts';
-import { count, cx, fmtSecs, reducedMotion, rendered, roleOf, statusOf } from '../lib.ts';
+import { asking, count, cx, fmtSecs, reducedMotion, rendered, roleOf, statusOf } from '../lib.ts';
 import { Avatar, Icon, StatusChip, Tick, arrows, useAgents } from './ui.tsx';
 
 interface Geo {
@@ -119,12 +119,12 @@ export const Graph = memo(function Graph({ task, steps, round, sel, onSel, loopL
         <div className="graph-row" role="group" aria-label="Stages" onKeyDown={e => arrows(e, '.node')}>
           {STAGES.map((s, k) => {
             const st = status[k]!, step = steps.find(x => x.round === round && x.stage === s), a = ag[s];
-            const done = st === 'pass' || st === 'fail';
+            const done = st === 'pass' || st === 'fail', asks = asking(task, s, st);
             return (
-              <button type="button" key={s} className={cx('node', st)} data-stage={s} aria-pressed={sel === s} aria-label={`${roleOf(a, s)}, ${a?.name ?? s}, ${st === 'prev' ? 'done in round 1' : st === 'skip' ? 'not in this preset' : st}`} onClick={() => onSel(s)}>
+              <button type="button" key={s} className={cx('node', st, asks && 'asks')} data-stage={s} aria-pressed={sel === s} aria-label={`${roleOf(a, s)}, ${a?.name ?? s}, ${st === 'prev' ? 'done in round 1' : st === 'skip' ? 'not in this preset' : asks ? 'waiting for your answer' : st}`} onClick={() => onSel(s)}>
                 <Avatar id={s} size={40} />
                 <span className="nm">{roleOf(a, s)}</span><span className="rl">{a?.name}</span>
-                <span className="st"><StatusChip st={st} /></span>
+                <span className="st">{asks ? <span className="chip warn">Asked you</span> : <StatusChip st={st} />}</span>
                 <span className="tn">{step && done ? <Tick v={step.turns ? count(step.turns, 'turn') : fmtSecs(step.secs)} /> : ''}</span>
                 {step?.guard && <span className="shield" title="A guardrail fired here"><Icon n="shield" /></span>}
               </button>

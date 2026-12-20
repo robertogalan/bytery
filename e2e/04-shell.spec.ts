@@ -134,7 +134,7 @@ test('deploy forms come from the server, and the autopilot switches work', async
   const picker = page.getByRole('group', { name: 'Deploy provider' });
   await expect(picker.getByRole('button', { name: /Netlify/ })).toBeDisabled();
   await expect(picker.getByRole('button', { name: /Netlify/ })).toContainText('Planned');
-  await expect(picker.getByRole('button', { name: /Vercel/ })).toContainText('Not yet tested against a live account');
+  await expect(picker.getByRole('button', { name: /AWS/ })).toContainText('Not yet tested against a live account');
   await picker.getByRole('button', { name: /Linux server/ }).click();
   // The field names are the server's: deployCommand and privateKey, not the old hardcoded ones.
   await expect(page.locator('#pf-deployCommand')).toBeVisible();

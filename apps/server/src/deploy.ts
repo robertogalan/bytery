@@ -9,7 +9,7 @@ import type { DeployCtx, Deployer, DeployResult, GitHub, Provider } from './port
 type Status = 'ready' | 'untested' | 'planned';
 
 export const PROVIDER_INFO: Record<DeployProvider, { name: string; tag: string; note: string; status: Status; steps?: string[] }> = {
-  vercel: { name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested', steps: [
+  vercel: { name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'ready', steps: [
     'Create a free account at vercel.com and confirm your email address.',
     'Press "Connect Vercel" and open the link it shows. Bytery installs the Vercel command line tool by itself if it is missing.',
     'Approve the sign-in on that page. Vercel may also email you a code or a link: open that email and approve it.',

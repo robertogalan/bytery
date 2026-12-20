@@ -426,6 +426,8 @@ export function createEngine(deps: EngineDeps) {
     store.kv.set(`setup:${projectId}:${project.deploy.provider}`, false);
     const q = deployTrouble(projectId);
     if (q) store.put('questions', { ...q, status: 'answered', answer: 'Closed by Bytery: the deploy settings changed.' });
+    // Tasks that were held in Review by the deploy trouble lose that note with it.
+    for (const t of store.all('tasks')) if (t.projectId === projectId && t.state === 'Review' && t.needs?.includes('deploy settings')) store.patch('tasks', t.id, { needs: waitsOn(t.id) ? `Ready. It builds on ${waitsOn(t.id)}, so ship that one first.` : null });
     triage(projectId, `The deploy settings of the project were just changed. Provider: ${project.deploy.provider}. Credentials: ${project.deploy.connected ? 'stored' : 'not stored'}. Settings: ${JSON.stringify(project.deploy.config)}.`);
   }
 
