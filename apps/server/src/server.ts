@@ -1,4 +1,5 @@
 /** The HTTP and WebSocket surface. Every route in docs/ARCHITECTURE.md, bodies checked with zod. */
+import { PROVIDERS as DEPLOY_PROVIDERS, PROVIDER_INFO } from './deploy.ts';
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -118,6 +119,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/health', async () => ({ ok: true, version: VERSION }));
   app.get('/api/state', async () => store.snapshot(meta));
+  // The UI builds its deploy forms from this, so field names live in one place (deploy.ts).
+  app.get('/api/providers', async () => DEPLOY_PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields })));
   app.get('/api/tasks/:id', async req => engine.detail(id(req)));
   app.get('/api/recording/:taskId', async req => buildRecording(store, engine.detail((req.params as { taskId: string }).taskId), meta));
 

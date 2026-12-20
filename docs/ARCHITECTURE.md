@@ -55,6 +55,7 @@ session cookie (see Auth); local mode needs nothing.
 |---|---|---|
 | GET `/api/health` | | `{ ok: true, version }` |
 | GET `/api/state` | | `Snapshot` |
+| GET `/api/providers` | | `{ id, name, tag, note, status: 'ready' \| 'untested' \| 'planned', fields: { key, label, secret, placeholder? }[] }[]` |
 | GET `/api/tasks/:id` | | `TaskDetail` |
 | GET `/api/recording/:taskId` | | recording JSON |
 | POST `/api/projects` | `{ name, desc?, repo?, intent?, deployProvider? }` | `Project`. No `repo` + `intent` = New project preset |
