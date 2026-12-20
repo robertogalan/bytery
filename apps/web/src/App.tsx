@@ -6,13 +6,13 @@ import { go, hasViewTransitions, useRoute } from './router.ts';
 import type { Route } from './router.ts';
 import { derive, get, set, toast, useList, useOpenQuestions, useStore } from './store.ts';
 import { isDemo, transport } from './transport.ts';
-import { VERB, asset, cx, rendered } from './lib.ts';
+import { VERB, cx, rendered } from './lib.ts';
 import { Chat } from './components/Chat.tsx';
 import type { ChatCtx } from './components/Chat.tsx';
 import { useReturnFocus } from './components/hooks.ts';
 import { Palette } from './components/Palette.tsx';
 import { Toasts } from './components/Toasts.tsx';
-import { Btn, Empty, Icon, PageHead, Seg, Skeleton, TextField, Tick } from './components/ui.tsx';
+import { Btn, Empty, Icon, Logo, PageHead, Seg, Skeleton, TextField, Tick } from './components/ui.tsx';
 import type { IconName } from './components/ui.tsx';
 import { Activity } from './views/Activity.tsx';
 import { Dashboard } from './views/Dashboard.tsx';
@@ -47,7 +47,7 @@ const Sidebar = memo(function Sidebar({ route, open }: { route: Route; open: boo
   return (
     <nav className="side" aria-label="Main" ref={nav}>
       <a className="brand" href="#/dashboard" aria-label="Bytery, dashboard">
-        <img src={asset('logo.webp')} width="24" height="24" alt="" /><span className="wordmark">Bytery</span>
+        <Logo h={18} />
         {isDemo && <span className="mock-tag">demo</span>}
       </a>
       <div className="nav">
@@ -85,8 +85,7 @@ function Login() {
   return (
     <div className="gate">
       <form className="panel gate-box" onSubmit={e => e.preventDefault()}>
-        <img src={asset('logo.webp')} width="48" height="48" alt="" />
-        <h1>Bytery</h1>
+        <h1 aria-label="Bytery"><Logo h={28} /></h1>
         <p className="muted">This server asks for its password once per browser.</p>
         <TextField label="Password" id="pw" type="password" autoFocus autoComplete="current-password" value={pw} onChange={setPw} />
         <Btn variant="primary" type="submit" disabled={!pw} onClick={() => api.login(pw)}>Sign in</Btn>
@@ -102,7 +101,7 @@ function Boot() {
   return (
     <div className="gate">
       <div className="gate-box plain" role="status">
-        <img src={asset('logo.webp')} width="48" height="48" alt="" className={down ? undefined : 'breathe'} />
+        <Logo h={28} className={down ? undefined : 'breathe'} />
         <h1>{down ? (isDemo ? 'The recording did not load' : 'Cannot reach the Bytery server') : isDemo ? 'Loading the recording' : 'Connecting to Bytery'}</h1>
         {down && <p className="muted">{isDemo ? 'Check your connection and reload the page.' : 'Start it with "npm start" in the Bytery folder. This page keeps trying and connects on its own.'}</p>}
         {down && isDemo && <Btn onClick={() => location.reload()}>Reload</Btn>}

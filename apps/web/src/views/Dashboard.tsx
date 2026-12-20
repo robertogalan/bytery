@@ -2,10 +2,10 @@ import { memo, useRef } from 'react';
 import type { Project, Question, Task } from '../core.ts';
 import { api } from '../api.ts';
 import { toast, useList, useOpenQuestions, useTasksOf } from '../store.ts';
-import { asset, count, cx, isToday, rendered, snoozeText, tomorrowNine } from '../lib.ts';
+import { count, cx, isToday, rendered, snoozeText, tomorrowNine } from '../lib.ts';
 import { providerName, useProviders } from '../providers.tsx';
 import { useFlip, useFresh } from '../components/hooks.ts';
-import { Avatar, Btn, DiffN, Icon, PageHead, Strip, Tick, useAgents } from '../components/ui.tsx';
+import { Avatar, Btn, DiffN, Icon, Logo, PageHead, Strip, Tick, useAgents } from '../components/ui.tsx';
 
 const HEALTH = { ok: ['ok', 'Healthy'], pending: ['warn', 'Deploying'], failed: ['bad', 'Failing'], unknown: ['', 'No deploy yet'] } as const;
 
@@ -14,7 +14,7 @@ function FirstRun() {
     <div className="page">
       <PageHead title="Dashboard">Nothing here yet. Bytery needs one project to work on.</PageHead>
       <div className="firstrun panel">
-        <img src={asset('logo.webp')} width="56" height="56" alt="" />
+        <Logo h={56} mark />
         <div>
           <h2>Start with one project</h2>
           <p>Describe an app in plain words, or point Bytery at a repository you already have. The crew plans it, builds it in its own worktree, runs your checks and opens a pull request.</p>

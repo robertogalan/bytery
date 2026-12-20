@@ -1,4 +1,4 @@
-<p align="center"><img src="brand/logo.png" width="96" alt="Bytery logo"></p>
+<p align="center"><img src="brand/logo.svg" width="324" alt="Bytery"></p>
 
 # Bytery
 

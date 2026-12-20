@@ -208,3 +208,10 @@ type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'id'> 
 export const TextField = ({ label, id, mono, hint, onChange, ...rest }: TextProps) => (
   <Field label={label} id={id} hint={hint}><input className={cx('input', mono && 'mono')} id={id} onChange={e => onChange(e.target.value)} {...rest} /></Field>
 );
+
+/** The bytery.com wordmark, drawn on a 23 by 4 grid. `mark` draws only the "b". Color comes from CSS (.logo). */
+export const Logo = ({ h, mark, className }: { h: number; mark?: boolean; className?: string }) => (
+  <svg className={`logo ${className ?? ''}`} viewBox={mark ? '0 0 3 4' : '0 0 23 4'} height={h} width={h * (mark ? 3 : 23) / 4} shapeRendering="crispEdges" aria-hidden="true">
+    <path d={mark ? 'M0 0h1v1h-1zM0 1h3v1h-3zM0 2h1v1h-1zM2 2h1v1h-1zM0 3h3v1h-3z' : 'M0 0h1v1h-1zM4 0h1v1h-1zM6 0h1v1h-1zM8 0h3v1h-3zM12 0h3v1h-3zM17 0h2v1h-2zM20 0h1v1h-1zM22 0h1v1h-1zM0 1h3v1h-3zM4 1h3v1h-3zM9 1h1v1h-1zM12 1h1v1h-1zM14 1h1v1h-1zM16 1h1v1h-1zM20 1h3v1h-3zM0 2h1v1h-1zM2 2h1v1h-1zM5 2h1v1h-1zM9 2h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM21 2h1v1h-1zM0 3h3v1h-3zM5 3h1v1h-1zM9 3h1v1h-1zM12 3h3v1h-3zM16 3h1v1h-1zM21 3h1v1h-1z'} />
+  </svg>
+);
