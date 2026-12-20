@@ -671,3 +671,11 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
   .savebar span:first-child{display:none}
   .add-row{flex-wrap:wrap}
 }
+
+/* ---------- feedback floor: nothing clickable is left without a hover and a press state ---------- */
+:where(a, button, summary, [role=tab], [role=option]):active{opacity:.72}
+:where(a:not([class]), a.t, a.ttl):hover{text-decoration:underline;text-underline-offset:3px}
+.brand{transition:opacity .15s,transform .15s var(--ease)}
+.brand:hover{opacity:.82}
+.brand:active{transform:scale(.97)}
+.intent:has(textarea:hover):not(:focus-within){border-color:var(--faint)}
