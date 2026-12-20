@@ -267,13 +267,15 @@ describe('vercel provider (fake fetch)', () => {
   });
 
   it('without a token it uses the Vercel sign-in of this machine: check, deploy and the not-signed-in case', async () => {
-    const x = fakeExec({ stdout: 'me\n' }, { stdout: 'me\n' }, { stdout: 'Uploading\nhttps://ledger-abc123-me.vercel.app\n' }, { code: 1, stderr: 'Error: No existing credentials found.' }, { code: 1, stderr: 'Error: No existing credentials found.' });
+    const x = fakeExec({ stdout: 'me\n' }, { stdout: 'me\n' }, { stdout: 'Uploading\nhttps://ledger-abc123-me.vercel.app\n' }, { stdout: 'me\n' }, { code: 1, stdout: 'Production https://ledger-zzz-me.vercel.app\n{\n  "status": "error",\n  "message": "The Output Directory \\"dist\\" is empty."\n}\n' }, { code: 1, stderr: 'Error: No existing credentials found.' }, { code: 1, stderr: 'Error: No existing credentials found.' });
     const v = createDeployer({ exec: x.exec, ...clock() }).provider('vercel');
     const c = ctxFor(project('vercel', { projectName: 'Ledger' }), {});
     expect((await v.check!(c)).map(k => [k.ok, k.label])).toEqual([[true, 'Vercel is signed in on this machine as me'], [true, 'Deploys go to the Vercel project "ledger". It is created on the first deploy if it does not exist']]);
     expect(await v.deploy(c)).toEqual({ ok: true, url: 'https://ledger-abc123-me.vercel.app', id: 'https://ledger-abc123-me.vercel.app', note: 'Deployed on Vercel.' });
     // npx fetches the tool when it is missing; the worktree is uploaded as it is, into the named project.
     expect(x.calls[2]).toMatchObject({ cmd: 'npx', args: ['-y', 'vercel@latest', 'deploy', c.cwd, '--project', 'ledger', '--create-if-missing', '--yes'] });
+    // A build that failed on Vercel is the code's problem: it has an id, and the headline carries Vercel's own sentence.
+    expect(await v.deploy(c)).toMatchObject({ ok: false, id: 'https://ledger-zzz-me.vercel.app', note: expect.stringMatching(/^Vercel deployment failed: The Output Directory "dist" is empty\./) });
     // Not signed in: nothing was deployed (id null), so it becomes a settings question and not a Builder round.
     expect(await v.deploy(c)).toMatchObject({ ok: false, id: null });
     expect((await v.check!(c))[0]).toMatchObject({ ok: false, fix: expect.stringContaining('Connect Vercel') });

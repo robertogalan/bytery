@@ -144,7 +144,9 @@ function vercelProvider(deps: DeployDeps): Provider {
     const url = [...r.stdout.matchAll(/https:\/\/[\w.-]+\.vercel\.app/g)].at(-1)?.[0] ?? null;
     if (r.code === 0 && url) return { ok: true, url, id: url, note: 'Deployed on Vercel.' };
     // The upload was accepted and the build failed: that one is for the Builder.
-    return { ok: false, url: null, id: url ?? 'vercel-cli', note: `Vercel deployment failed.\n${lastLines(r)}` };
+    // Vercel's own sentence goes first, so the headline says what broke and not only that something did.
+    const out = `${r.stdout}\n${r.stderr}`, why = /"message":\s*"((?:[^"\\]|\\.)*)"/.exec(out)?.[1]?.replaceAll('\\"', '"') ?? /^Error: (.+)$/m.exec(out)?.[1];
+    return { ok: false, url: null, id: url ?? 'vercel-cli', note: `Vercel deployment failed${why ? `: ${why}` : '.'}\n${lastLines(r)}` };
   }
 
   return {
