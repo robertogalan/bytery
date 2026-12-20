@@ -32,7 +32,6 @@ a:active{opacity:.7}
 h1,h2{font-family:var(--display);font-weight:700;color:var(--ink);letter-spacing:-.02em;text-wrap:balance}
 h1{font-size:50px;line-height:1.1;max-width:20ch}
 .lede{font-size:21px;line-height:1.5;max-width:60ch;margin-top:20px;color:var(--text)}
-.aside{margin-top:12px;max-width:62ch;color:var(--quiet)}
 .lede b{color:var(--ink);font-weight:500}
 .cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:26px}
 .btn{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 22px;border-radius:4px;font:500 16px/1 var(--sans);text-decoration:none;border:1px solid var(--line);color:var(--ink);transition:transform .15s var(--ease),background .15s,border-color .15s,color .15s}
