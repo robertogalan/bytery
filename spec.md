@@ -224,7 +224,7 @@ Rules:
 
 ## 9.35 Questions that settle themselves
 
-- A repeated question is asked once. The same wording as an answered question reuses that answer; the same wording as an open question makes the task wait on it; the Chief of staff catches differently worded repeats. One answer serves every waiting task.
+- Dismissing an agent question tells the agent to decide by itself; the task goes on. A repeated question is asked once. The same wording as an answered question reuses that answer; the same wording as an open question makes the task wait on it; the Chief of staff catches differently worded repeats. One answer serves every waiting task.
 - A deploy that cannot start because of settings (no token, a rejected project name) raises one question per project and never costs a Builder round. Saving the deploy settings closes it and the waiting tasks go on.
 - After every answer, saved setting and new decision the Chief of staff rereads the open questions of the project and closes the ones that are now settled.
 

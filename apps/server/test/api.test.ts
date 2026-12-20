@@ -213,8 +213,9 @@ describe('tasks', () => {
     expect((await call('POST', `/api/questions/${q.id}/answer`, { choice: 'maybe' })).status).toBe(400);
     expect((await call('POST', `/api/questions/${q.id}/answer`, { choice: 'own' })).status).toBe(400);
     expect((await call('POST', `/api/questions/${q.id}/dismiss`)).body).toMatchObject({ status: 'dismissed' });
-    // Dismissing changes nothing else: the task still waits.
-    expect(w.task(blocked.id).state).toBe('Blocked');
+    // Dismissing tells the agent to decide by itself, so the task goes on.
+    await w.engine.idle();
+    expect(w.task(blocked.id).state).toBe('Review');
     expect((await call('POST', `/api/questions/${q.id}/answer`, { choice: 0 })).status).toBe(409);
     const [again] = (await call('POST', '/api/projects/ledger/tasks', { intent: 'ask the human again', preset: 'quick-fix' })).body;
     await w.engine.idle();

@@ -844,6 +844,15 @@ describe('blockers that settle themselves', () => {
     expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null });
   });
 
+  it('moves the task on when its question is dismissed, instead of leaving it blocked with nothing to answer', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Please ask the human which option to build');
+    expect(w.engine.dismiss(w.store.all('questions')[0]!.id)).toMatchObject({ status: 'dismissed' });
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null });
+  });
+
   it('leaves a question open when the change does not settle it', async () => {
     w = await world();
     w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });

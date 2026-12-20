@@ -453,6 +453,20 @@ export function createEngine(deps: EngineDeps) {
     })());
   }
 
+  /** Dismissing an agent's question means "decide it yourself": the waiting tasks go on. Budget and security questions stay stops. */
+  function dismiss(qid: string): Question {
+    const q0 = store.get('questions', qid);
+    if (!q0) throw new UserError('No such question.', 404);
+    const q = store.put('questions', { ...q0, status: 'dismissed' });
+    for (const t of waitingOn(qid)) {
+      const kind = ctxOf(t.id).pending!.kind;
+      if (kind !== 'agent' && kind !== 'deploy') continue;
+      setCtx(t.id, { pending: null, ...(kind === 'agent' ? { answer: `Question: ${q.short}\nThe user dismissed this question. Decide it yourself: take the simplest safe option and say which one you took.` } : {}) });
+      if (t.state === 'Blocked') requeue(t.id);
+    }
+    return q;
+  }
+
   function answer(qid: string, choice: number | 'own', text?: string): Question {
     const q0 = store.get('questions', qid);
     if (!q0) throw new UserError('No such question.', 404);
@@ -1251,7 +1265,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   return {
-    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, settingsChanged, triage, moveTask, detail, pump, repoOf, wtOf, withSlot,
+    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, dismiss, settingsChanged, triage, moveTask, detail, pump, repoOf, wtOf, withSlot,
     /** Free-form model call for the chat sidebar. */
     runAgent,
     /** Called once a day by the automations loop. Level 3 detail and run folders are kept for 30 days after the work is over. */
@@ -1269,6 +1283,8 @@ export function createEngine(deps: EngineDeps) {
     /** On server start: whatever was Running goes on from its last snapshot, at the stage it was on. */
     recover() {
       for (const t of store.all('tasks').filter(t => t.state === 'Running' && !t.paused)) spawn(run(t.id, true));
+      // A task left waiting on a question that was dismissed before dismissing moved tasks on.
+      for (const q of store.all('questions').filter(q => q.status === 'dismissed')) if (waitingOn(q.id).length) dismiss(q.id);
       pump();
     },
     /** Resolves when no task is running and no background work is left. Tests wait on this. */

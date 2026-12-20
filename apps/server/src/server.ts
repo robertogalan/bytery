@@ -208,7 +208,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.post('/api/tasks/:id/approve', async req => engine.approve(id(req)));
   app.post('/api/questions/:id/answer', async req => { const b = S.answer.parse(req.body); return engine.answer(id(req), b.choice, b.text); });
-  app.post('/api/questions/:id/dismiss', async req => store.put('questions', { ...need(store.get('questions', id(req)), 'question'), status: 'dismissed' }));
+  app.post('/api/questions/:id/dismiss', async req => engine.dismiss(id(req)));
 
   // ---------------------------------------------------------------- crew, guardrails, automations
 
