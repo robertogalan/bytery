@@ -10,7 +10,7 @@ export { expect };
 export const DEMO = 'http://127.0.0.1:4431';
 export const SCREENS = ['/dashboard', '/activity', '/stats', '/new', '/settings/deploy', '/settings/crew', '/settings/guardrails', '/settings/evals'];
 /** The settings tabs of one project. */
-export const projectTabs = (id: string) => ['general', 'direction', 'automations', 'rules'].map(t => `/settings/p/${id}/${t}`);
+export const projectTabs = (id: string) => ['general', 'direction', 'automations', 'rules', 'activity', 'stats'].map(t => `/settings/p/${id}/${t}`);
 
 /** A small git repository in the temp folder, with one commit on main. */
 export function makeRepo(): string {

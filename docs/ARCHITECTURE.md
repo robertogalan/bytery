@@ -68,6 +68,9 @@ requires the session cookie; local mode needs no login but only answers the app 
 | POST `/api/tasks/:id/steer` | `{ how: SteerAction }` | `Task` |
 | POST `/api/tasks/:id/feedback` | `{ text }` | `Task` (starts a new round) |
 | POST `/api/tasks/:id/approve` | | `Task` (ships it) |
+| PUT `/api/secrets` | `{ provider, values }` | `{ ok }`: stores a provider's credentials once, for every project. A project's own credentials, when it has some, win |
+| DELETE `/api/secrets/:provider` | | `{ ok }` |
+| POST `/api/providers/:id/check` | | `DeployCheck[]`: tries the shared connection with no project in play |
 | POST `/api/providers/:id/connect` | | `{ url }`: starts the provider's sign-in on this machine (Vercel: `npx vercel@latest login`) and returns the link to approve |
 | DELETE `/api/projects/:id/secrets` | | `{ ok }`: forgets the stored deploy credentials of the project |
 | POST `/api/projects/:id/deploy/check` | | `{ label, ok, fix? }[]`: tries the stored deploy settings without deploying |
@@ -117,6 +120,7 @@ requires the session cookie; local mode needs no login but only answers the app 
   closed. It, a user answer and a new decision all call
   `triage`, where the Chief rereads the open agent questions of the project and closes the ones the
   change settled.
+- Per-project switches: `project.stagesOff` leaves out optional stages (security, tester, reviewer, qa; `OPTIONAL_STAGES`), and `project.guardrailsOff` adds to the guardrails that are off for every project. `project.logo` is a small data URL the web crops to 96 px.
 - Stacking: a task that starts while another task of the project waits in Review branches from that task's branch (`ctx.onto`), so a plan of several tasks builds one app and not one copy each. Its diff is taken against the task below, and it cannot ship before that one.
 - Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,
   Swift and Python (pytest when a tests folder exists). Gates are shell commands, so any stack works.

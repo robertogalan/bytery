@@ -35,7 +35,9 @@ const ICON = {
   gate: 'M4 7l1.5 1.5L8 6M4 13l1.5 1.5L8 12M4 19l1.5 1.5L8 18M11 7h9M11 13h9M11 19h9',
   deploy: 'M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5M12 20v-8M9 14.5l3-3 3 3',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5',
-  gear: 'M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8',
+  gear: 'M12 15.2a3.2 3.2 0 100-6.4 3.2 3.2 0 000 6.4zM10.2 3h3.6l.5 2.6 1.9 1.1 2.5-.9 1.8 3.1-2 1.7v2.2l2 1.7-1.8 3.1-2.5-.9-1.9 1.1-.5 2.6h-3.6l-.5-2.6-1.9-1.1-2.5.9-1.8-3.1 2-1.7v-2.2l-2-1.7 1.8-3.1 2.5.9 1.9-1.1z',
+  fold: 'M4 5h16v14H4zM9.5 5v14',
+  open: 'M14 5h5v5M19 5l-8 8M11 6H5v13h13v-6',
   bell: 'M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5h4',
   board: 'M4 5h4.5v14H4zM9.8 5h4.5v9H9.8zM15.5 5H20v11h-4.5z',
   link: 'M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4M14 4h6v6M20 4l-9 9',
@@ -228,6 +230,14 @@ export function Tips() {
 export const stateChip = (s: Task['state']) => s === 'Running' ? 'run' : s === 'Blocked' ? 'warn' : s === 'Done' || s === 'Review' ? 'ok' : '';
 
 /* ---------- page furniture: one of each, used by every view ---------- */
+/** A project's picture: its uploaded logo, or a coloured circle with its initial. */
+export function ProjectMark({ p, size = 22 }: { p: { name: string; logo?: string }; size?: number }) {
+  let hue = 0;
+  for (const ch of p.name) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+  return p.logo
+    ? <img className="pmark" src={p.logo} alt="" width={size} height={size} />
+    : <span className="pmark" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.46), background: `hsl(${hue} 42% 38%)` }}>{(p.name[0] ?? '?').toUpperCase()}</span>;
+}
 export const PageHead = ({ title, children }: { title: string; children?: ReactNode }) => <><h1 tabIndex={-1}>{title}</h1>{children && <p className="sub">{children}</p>}</>;
 
 export function Empty({ title, children, panel }: { title: string; children?: ReactNode; panel?: boolean }) {

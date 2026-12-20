@@ -7,15 +7,19 @@ import { api } from '../api.ts';
 import { toast, useList, useTasksOf } from '../store.ts';
 import { count, cx, nameOf, rendered, snoozeText, triggerText, when } from '../lib.ts';
 import { useFlip, useFresh, usePresence, useReturnFocus } from '../components/hooks.ts';
-import { Avatar, Btn, DiffN, Empty, Field, Icon, Menu, PageHead, PresetStrip, Pri, RiskChip, Strip, Switch, Table, TextField, Tick, useAgents } from '../components/ui.tsx';
+import { Avatar, Btn, DiffN, Empty, Field, Icon, Menu, PageHead, ProjectMark, PresetStrip, Pri, RiskChip, Strip, Switch, Table, TextField, Tick, useAgents } from '../components/ui.tsx';
 import type { IconName } from '../components/ui.tsx';
 
 /** The project's name and repository, with the way into its settings. */
 export function ProjectHead({ p }: { p: Project }) {
   return (
     <div className="phead">
-      <div><PageHead title={p.name}>{p.desc ? `${p.desc.replace(/\.$/, '')}. ` : ''}<span className="mono">{p.repo}</span></PageHead></div>
-      <a className="btn" href={`#/settings/p/${p.id}/general`}><Icon n="gear" />Project settings</a>
+      <ProjectMark p={p} size={44} />
+      <div className="phead-text"><PageHead title={p.name}>{p.desc ? `${p.desc.replace(/\.$/, '')}. ` : ''}<span className="mono">{p.repo}</span></PageHead></div>
+      <span className="phead-actions">
+        {p.url && <a className="btn" href={/^https?:/.test(p.url) ? p.url : `https://${p.url}`} target="_blank" rel="noreferrer"><Icon n="open" />Open the app</a>}
+        <a className="btn" href={`#/settings/p/${p.id}/general`}><Icon n="gear" />Project settings</a>
+      </span>
     </div>
   );
 }

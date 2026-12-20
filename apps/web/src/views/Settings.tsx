@@ -14,16 +14,18 @@ import { count, cx, nameOf } from '../lib.ts';
 import { CheckList, ConnectButton, ProviderPicker, ProviderSteps, loadProviders, providerName, useProviders } from '../providers.tsx';
 import type { DeployCheck, Provider } from '../providers.tsx';
 import { useReturnFocus } from '../components/hooks.ts';
-import { Avatar, Btn, Empty, Field, Icon, PageHead, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
+import { Avatar, Btn, Empty, Field, Icon, PageHead, ProjectMark, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
 import { Automations, Direction } from './Project.tsx';
+import { Activity } from './Activity.tsx';
 
+const Stats = lazy(() => import('./Stats.tsx'));
 const Crew = lazy(() => import('./Crew.tsx')), Guardrails = lazy(() => import('./Guardrails.tsx')), Evals = lazy(() => import('./Evals.tsx'));
 
 const AUTONOMY: [Autonomy, string][] = [['each-stage', 'Ask at each stage'], ['before-ship', 'Ask before shipping'], ['low-risk', 'Ship low risk on its own'], ['full-auto', 'Full auto']];
 const SHIP_RULE: Record<Autonomy, string> = { 'each-stage': 'Asks you at every stage', 'before-ship': 'Asks you before shipping', 'low-risk': 'Low risk ships on its own', 'full-auto': 'Ships on its own' };
 
 const APP_TABS: [string, string][] = [['deploy', 'Deploy'], ['crew', 'Crew'], ['guardrails', 'Guardrails'], ['evals', 'Evals']];
-const PROJECT_TABS: [string, string][] = [['general', 'General'], ['direction', 'Direction'], ['automations', 'Automations'], ['rules', 'Crew and guardrails']];
+const PROJECT_TABS: [string, string][] = [['general', 'General'], ['direction', 'Direction'], ['automations', 'Automations'], ['rules', 'Crew and guardrails'], ['activity', 'Activity'], ['stats', 'Stats']];
 /** The stages a project may leave out. The server enforces the same list. */
 const OPTIONAL: StageId[] = ['security', 'tester', 'reviewer', 'qa'];
 
@@ -198,6 +200,7 @@ const General = memo(function General({ p }: { p: Project }) {
         <section>
           <h2>Repository</h2><p>Each task works in its own worktree and branch.</p>
           <div className="grid2">
+            <LogoField p={p} />
             <TextField label="Project name" id="r-name" value={d.name} onChange={v => up({ name: v })} />
             <TextField label="Description" id="r-desc" value={d.desc} onChange={v => up({ desc: v })} />
             <TextField label="Repository" id="r-repo" mono value={d.repo} spellCheck={false} onChange={v => up({ repo: v })} />
@@ -218,6 +221,34 @@ const General = memo(function General({ p }: { p: Project }) {
     </div>
   );
 });
+
+/** Reads a picture, crops it to a square and shrinks it, so the stored logo stays a few kilobytes. */
+async function squareLogo(file: File): Promise<string> {
+  const img = await createImageBitmap(file), side = Math.min(img.width, img.height), c = document.createElement('canvas');
+  c.width = c.height = 96;
+  c.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 96, 96);
+  return c.toDataURL('image/webp', 0.86);
+}
+function LogoField({ p }: { p: Project }) {
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    let logo: string;
+    try { logo = await squareLogo(file); } catch { toast('That file is not a picture Bytery can read. Try a PNG or a JPEG.'); return; }
+    await api.patchProject(p.id, { logo });
+    toast('Logo saved.');
+  };
+  return (
+    <div className="field span2 logo-field">
+      <span className="lbl">Logo</span>
+      <div className="logo-row">
+        <ProjectMark p={p} size={48} />
+        <label className="btn"><Icon n="plus" />{p.logo ? 'Change the picture' : 'Upload a picture'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} /></label>
+        {p.logo && <Btn variant="ghost" onClick={() => api.patchProject(p.id, { logo: '' }).then(() => toast('Logo removed.'))}>Remove</Btn>}
+        <span className="hint inline">Shown in the menu and on the board. It is cropped to a square.</span>
+      </div>
+    </div>
+  );
+}
 
 /** Which optional stages and which guardrails this one project leaves out. Everything is on unless switched off here. */
 function Rules({ p }: { p: Project }) {
@@ -270,6 +301,7 @@ export default memo(function Settings({ parts }: { parts: string[] }) {
   let body: ReactNode;
   if (inProject) {
     body = !project ? <div className="page"><Empty panel title="There is no such project.">Pick one above.</Empty></div>
+      : tab === 'activity' ? <Activity key={project.id} project={project.id} /> : tab === 'stats' ? <Stats project={project.id} />
       : <div className="page"><PageHead title={`${project.name}: ${PROJECT_TABS.find(t => t[0] === tab)![1].toLowerCase()}`} />{tab === 'direction' ? <Direction p={project} /> : tab === 'automations' ? <Automations p={project} /> : tab === 'rules' ? <Rules p={project} /> : <General p={project} />}</div>;
   } else body = tab === 'crew' ? <Crew /> : tab === 'guardrails' ? <Guardrails /> : tab === 'evals' ? <Evals /> : <SharedDeploy />;
   return (

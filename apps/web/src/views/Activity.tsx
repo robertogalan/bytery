@@ -29,13 +29,13 @@ export const FeedRow = memo(function FeedRow({ e, fresh }: { e: ByteryEvent; fre
   );
 });
 
-export const Activity = memo(function Activity() {
+export const Activity = memo(function Activity({ project }: { project?: string }) {
   rendered('Activity');
   const events = useList('events'), projects = useList('projects'), agents = useList('agents');
   const verbosity = useStore(s => s.verbosity);
   // /activity/decisions/<project> opens on that project's decisions log.
   const route = useRoute(), ag = useAgents(), decisions = useList('decisions');
-  const [f, setF] = useState(() => route.parts[1] === 'decisions' ? { p: route.parts[2] ?? '', who: '', kind: 'decision' } : { p: '', who: '', kind: '' });
+  const [f, setF] = useState(() => route.parts[1] === 'decisions' ? { p: route.parts[2] ?? '', who: '', kind: 'decision' } : { p: project ?? '', who: '', kind: '' });
   const [text, setText] = useState('');
   const log = f.kind === 'decision';
   const decided = useMemo(() => decisions.filter(d => !f.p || d.projectId === f.p).sort((a, b) => b.ts - a.ts), [decisions, f.p]);
@@ -49,7 +49,7 @@ export const Activity = memo(function Activity() {
   }, [events, f, verbosity]);
   const { shown, hidden, more } = useWindow(list, 'start');
   const fresh = useFresh(shown.map(e => String(e.id)));
-  const filtered = f.p || f.who || f.kind;
+  const filtered = (!project && f.p) || f.who || f.kind;
   const sel = (key: keyof typeof f, label: string, opts: [string, string][]) => (
     <select className="input" aria-label={label} value={f[key]} onChange={e => setF({ ...f, [key]: e.target.value })}>
       <option value="">{label}</option>{opts.map(([v, l]) => <option value={v} key={v}>{l}</option>)}
@@ -57,12 +57,12 @@ export const Activity = memo(function Activity() {
   );
   return (
     <div className="page mid">
-      <PageHead title="Activity">Everything the crew did, newest first. The level in the top bar sets how much each agent shows; pick a kind to see only that.</PageHead>
+      <PageHead title={project ? `${projects.find(p => p.id === project)?.name ?? ''}: activity` : 'Activity'}>Everything the crew did, newest first. The level in the top bar sets how much each agent shows; pick a kind to see only that.</PageHead>
       <div className="filters" role="group" aria-label="Filters">
-        {sel('p', 'All projects', projects.map(p => [p.id, p.name]))}
+        {!project && sel('p', 'All projects', projects.map(p => [p.id, p.name]))}
         {sel('who', 'Everyone', [...agents.map(a => [a.id, a.role] as [string, string]), ['guard', 'Guardrails'], ['you', 'You']])}
         {sel('kind', `Every kind, ${VERB[verbosity].toLowerCase()}`, [...KINDS, ['decision', 'Decisions log']])}
-        {filtered && <button type="button" className="link" onClick={() => setF({ p: '', who: '', kind: '' })}>Clear filters</button>}
+        {filtered && <button type="button" className="link" onClick={() => setF({ p: project ?? '', who: '', kind: '' })}>Clear filters</button>}
       </div>
       {log ? <>
         <p className="note with-av"><Avatar id="scribe" size={22} />Kept by {nameOf(ag, 'scribe', 'the scribe')} after each task. {nameOf(ag, 'reviewer', 'The reviewer')} reviews new changes against it.</p>

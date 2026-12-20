@@ -58,6 +58,8 @@ export interface Project {
     /** True once credentials for the provider are stored. */
     connected: boolean;
   };
+  /** The project's own picture as a small data URL. Absent: a coloured circle with its initial. */
+  logo?: string;
   direction: string;
   /** Optional stages this project leaves out (security, tester, reviewer, qa). Absent means none. */
   stagesOff?: StageId[];

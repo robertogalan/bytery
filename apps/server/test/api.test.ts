@@ -248,6 +248,15 @@ describe('deploy credentials', () => {
     expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
   });
 
+  it('a project logo is a small picture and nothing else', async () => {
+    const logo = 'data:image/webp;base64,UklGRhIAAABXRUJQVlA4';
+    expect((await call('PATCH', '/api/projects/ledger', { logo })).status).toBe(200);
+    expect(w.store.get('projects', 'ledger')!.logo).toBe(logo);
+    expect((await call('PATCH', '/api/projects/ledger', { logo: 'https://example.com/a.png' })).status).toBe(400);
+    expect((await call('PATCH', '/api/projects/ledger', { logo: 'data:text/html;base64,PGI+' })).status).toBe(400);
+    expect((await call('PATCH', '/api/projects/ledger', { logo: '' })).status).toBe(200);
+  });
+
   it('a project can leave out optional stages and guardrails, and nothing else', async () => {
     expect((await call('PATCH', '/api/projects/ledger', { stagesOff: ['qa'], guardrailsOff: ['diff-patterns'] })).status).toBe(200);
     expect(w.store.get('projects', 'ledger')).toMatchObject({ stagesOff: ['qa'], guardrailsOff: ['diff-patterns'] });

@@ -288,3 +288,12 @@ API keys and per-token billing, teams and multi-user, hosted service, usage mete
 10. Demo mode on GitHub Pages, polish, then the Contabo install, then the public repo with README, demo video and write-up.
 
 Rollout stays: local first, then Contabo, then GitHub.
+
+## Screens, as built
+
+One menu column with two links (Dashboard, Settings), the projects with their picture, and New project. It folds to icons.
+
+- **Dashboard.** What needs you, with every open question answered in place, then what is running, snoozed and done today, then the projects. A bell in the top bar counts open questions on every screen.
+- **Project board.** Five lanes: To do, Running, Review, Blocked, Done. To do holds ideas, planned and queued tasks; each card says which. A link opens the live app in a new tab.
+- **Run.** The pipeline as a live graph, the agent panel, steering.
+- **Settings.** One page with two rows of tabs. Shared by every project: Deploy (one connection per provider), Crew, Guardrails, Evals. Per project: General (where it goes live, environments, checks, budgets and autonomy, review criteria, repository, logo), Direction, Automations, Crew and guardrails (the optional stages and the guardrails this project leaves out), Activity (with the decisions log) and Stats.

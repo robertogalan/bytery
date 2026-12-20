@@ -56,6 +56,7 @@ const S = {
     autonomy: z.enum(['each-stage', 'before-ship', 'low-risk', 'full-auto']),
     deploy: z.object({ provider: z.enum(PROVIDERS), config: z.record(z.string(), z.string()) }).partial(),
     direction: z.string(),
+    logo: z.string().max(200_000).regex(/^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)?$/, 'The logo must be a PNG, JPEG or WebP image.'),
     stagesOff: z.array(z.enum(OPTIONAL_STAGES as [StageId, ...StageId[]])), guardrailsOff: z.array(z.string().max(60)).max(40),
     criteria: z.array(z.object({ id: z.string().optional(), text: z.string().min(1), hits: z.number().default(0), fixed: z.number().default(0) })),
     defaultPreset: presetId, url: z.string(), health: z.enum(['ok', 'pending', 'failed', 'unknown']),

@@ -103,6 +103,24 @@ test('the theme survives a reload', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
 });
 
+test('the menu folds to icons and remembers it', async ({ page }) => {
+  await open(page, '/dashboard');
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  // Two links, the projects and the way to a new one. Nothing else.
+  await expect(menu.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Activity' })).toHaveCount(0);
+  await expect(menu.getByText('Claude subscription')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Collapse the menu' }).click();
+  expect((await menu.boundingBox())!.width).toBeLessThan(70);
+  await expect(menu.getByText('New project')).toBeHidden();
+  await expect(menu.getByRole('link', { name: 'New project' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Expand the menu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand the menu' }).click();
+  await expect(menu.getByText('New project')).toBeVisible();
+});
+
 test('a crew soul edit survives a reload', async ({ page }) => {
   const mark = `Keep it short. ${Date.now()}`;
   await open(page, '/settings/crew');
@@ -195,8 +213,8 @@ test('the route transition runs and never leaves the view hidden', async ({ page
   })).toEqual({ opacity: '1', filter: 'none', pending: 0, shown: true });
   // Input is never blocked: a link clicked in the middle of a transition still works.
   await page.evaluate(() => { location.hash = '#/stats'; });
-  await page.getByRole('link', { name: 'Activity' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Deploy');
 });
 
 test('reduced motion removes movement and blur', async ({ page }) => {
@@ -249,7 +267,7 @@ test('a phone has no sideways overflow on any screen', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
   await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Deploy');
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
 });

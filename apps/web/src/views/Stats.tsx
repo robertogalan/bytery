@@ -18,8 +18,12 @@ function Bars({ title, rows, tone, empty }: { title: string; rows: Row[]; tone?:
   );
 }
 
-export default memo(function Stats() {
-  const tasks = useList('tasks'), steps = useList('steps'), guardrails = useList('guardrails'), projects = useList('projects');
+export default memo(function Stats({ project }: { project?: string }) {
+  const allTasks = useList('tasks'), allSteps = useList('steps'), guardrails = useList('guardrails'), projects = useList('projects');
+  // One project's numbers when it is named; every project's otherwise.
+  const tasks = project ? allTasks.filter(t => t.projectId === project) : allTasks;
+  const mine = new Set(tasks.map(t => t.id)), steps = project ? allSteps.filter(s => mine.has(s.taskId)) : allSteps;
+  const named = project ? projects.find(p => p.id === project)?.name : undefined;
   const ag = useAgents();
   const started = tasks.filter(t => t.round > 0), shipped = tasks.filter(t => t.state === 'Done').length;
   const mRounds = median(started.map(t => t.round)), mTurns = median(started.filter(t => t.turns > 0).map(t => t.turns));
@@ -43,7 +47,7 @@ export default memo(function Stats() {
 
   return (
     <div className="page">
-      <PageHead title="Stats">Computed from what this server holds right now: {count(tasks.length, 'task')} and {count(done.length, 'finished step')} across {count(projects.length, 'project')}.</PageHead>
+      <PageHead title={named ? `${named}: stats` : 'Stats'}>Computed from what this server holds right now: {count(tasks.length, 'task')} and {count(done.length, 'finished step')}{named ? '' : <> across {count(projects.length, 'project')}</>}.</PageHead>
       <div className="facts">
         <div><b>{shipped}</b><span>{shipped === 1 ? 'task' : 'tasks'} shipped</span></div>
         <div><b>{mRounds ?? 'n/a'}</b><span>rounds per task, median</span></div>
@@ -54,7 +58,7 @@ export default memo(function Stats() {
         <Bars title="First-try pass rate by stage" rows={passRows} tone="ok" empty="No stage has finished a first round yet." />
         <Bars title="Median time per stage" rows={timeRows} empty="No stage has finished yet." />
         <Bars title="Rounds needed per task" rows={roundRows} empty="No task has started a round yet." />
-        <Bars title="Guardrail triggers by layer" rows={layerRows} empty="No guardrail has fired." />
+        {!project && <Bars title="Guardrail triggers by layer" rows={layerRows} empty="No guardrail has fired." />}
       </div>
     </div>
   );

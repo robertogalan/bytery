@@ -20,6 +20,10 @@ export interface State {
   theme: 'dark' | 'light';
   chat: boolean;
   side: boolean;
+  /** The menu column reduced to icons. */
+  folded: boolean;
+  /** When each project's board was last opened, so a run that finished since can be flagged. */
+  seen: Record<string, number>;
   palette: boolean;
   toasts: Toast[];
 }
@@ -34,6 +38,7 @@ let state: State = {
   theme: saved.theme === 'light' ? 'light' : 'dark',
   chat: saved.chat === true && window.innerWidth > 900,
   side: false, palette: false, toasts: [],
+  folded: saved.folded === true, seen: saved.seen && typeof saved.seen === 'object' ? saved.seen : {},
 };
 
 const subs = new Set<() => void>();
@@ -48,8 +53,8 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 export const get = () => state;
 export function set(patch: Partial<State>) {
   state = { ...state, ...patch };
-  if ('verbosity' in patch || 'theme' in patch || 'chat' in patch) {
-    try { localStorage.setItem(UI_KEY, JSON.stringify({ verbosity: state.verbosity, theme: state.theme, chat: state.chat })); } catch { /* private mode */ }
+  if ('verbosity' in patch || 'theme' in patch || 'chat' in patch || 'folded' in patch || 'seen' in patch) {
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ verbosity: state.verbosity, theme: state.theme, chat: state.chat, folded: state.folded, seen: state.seen })); } catch { /* private mode */ }
   }
   if ('theme' in patch) document.documentElement.dataset.theme = state.theme;
   emit();
