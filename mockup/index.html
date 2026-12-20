@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bytery (mockup)</title>
+<meta name="description" content="Bytery UI mockup: a visual home for Claude Code on an intent-based SDLC harness.">
+<link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<div class="app" id="app">
+  <nav class="side" id="side" aria-label="Main">
+    <a class="brand" href="#/dashboard" aria-label="Bytery, dashboard">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3" fill="currentColor"/><circle cx="18" cy="6" r="3" fill="var(--accent)"/><circle cx="18" cy="18" r="3" fill="currentColor" opacity=".45"/><path d="M8.6 10.7l6.8-3.4M8.6 13.300l6.800 3.400" stroke="currentColor" stroke-width="1.600" fill="none"/></svg>
+      <span>Bytery</span>
+      <span class="mock-tag">mockup</span>
+    </a>
+    <div class="nav" id="nav"></div>
+    <div class="side-foot">
+      <span class="dot ok"></span>
+      <span>Claude subscription connected</span>
+    </div>
+  </nav>
+  <div class="scrim" id="scrim" data-act="close-side"></div>
+
+  <div class="main">
+    <header class="top" id="top"></header>
+    <main class="view" id="view" tabindex="-1"></main>
+  </div>
+
+  <aside class="chat" id="chat" aria-label="Chat with C64, Chief of staff" hidden></aside>
+</div>
+
+<div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette">
+  <div class="palette-box">
+    <input id="palette-input" type="text" placeholder="Go to a screen, a project or a task" autocomplete="off" aria-label="Command">
+    <ul id="palette-list" role="listbox"></ul>
+    <div class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "name": "bytery",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A visual UI for Claude Code on an intent-based SDLC harness.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "node apps/server/src/index.ts",
+    "build": "npm run build -w @bytery/web",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
+    "e2e": "playwright test",
+    "evals": "node packages/evals/src/cli.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

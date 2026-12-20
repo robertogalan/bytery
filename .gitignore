@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.bytery/
+data/
+*.log
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+mockup/avatars/src/
+.DS_Store
