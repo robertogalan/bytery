@@ -14,7 +14,7 @@ export function Chat({ ctx }: { ctx: ChatCtx }) {
   const [text, setText] = useState(''), [from, setFrom] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   const fresh = useFresh(log.map(m => m.id));
-  const name = chief?.name ?? 'Chief', role = chief?.role ?? 'Chief of staff';
+  const name = chief?.role ?? 'Chief of staff', role = chief?.name ?? '';
 
   useReturnFocus(open, '.chat');
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
@@ -37,7 +37,7 @@ export function Chat({ ctx }: { ctx: ChatCtx }) {
   }
   return (
     // Tab stays inside the chat while it has the focus; Esc closes it and hands the focus back.
-    <aside className={cx('chat', leaving && 'leave')} aria-label={`Chat with ${name}, ${role}`} onKeyDown={trapTab}>
+    <aside className={cx('chat', leaving && 'leave')} aria-label={`Chat with the ${name}`} onKeyDown={trapTab}>
       <div className="chat-head"><Avatar id="chief" size={28} /><b className="px">{name}</b><span className="muted">{role}</span><span className="sp" /><Btn variant="ghost" iconOnly icon="x" aria-label="Close chat" title="Esc" onClick={() => set({ chat: false })} /></div>
       <div className="chat-log" ref={box} role="log" aria-live="polite" aria-label="Messages">
         {log.map(m => <div className={cx('msg', m.who === 'you' && 'you', fresh(m.id) && 'enter')} key={m.id}>{m.who !== 'you' && <Avatar id="chief" size={24} />}<p>{m.text}</p></div>)}

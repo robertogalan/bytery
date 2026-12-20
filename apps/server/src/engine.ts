@@ -148,7 +148,8 @@ export function createEngine(deps: EngineDeps) {
   const wtOf = (taskId: string) => path.join(dataDir, 'worktrees', safe(taskId).toLowerCase());
   const T = (id: string) => store.get('tasks', id)!;
   const P = (id: string) => store.get('projects', id)!;
-  const nameOf = (id: AgentId) => store.get('agents', id)?.name ?? id;
+  /** What an agent is called in every message: its job. The machine it is named after is decoration. */
+  const nameOf = (id: AgentId) => store.get('agents', id)?.role ?? id;
   const ctxOf = (id: string): Ctx => ({ ...CTX0, ...store.kv.get<Partial<Ctx>>(`ctx:${id}`) });
   const setCtx = (id: string, p: Partial<Ctx>): Ctx => { const c = { ...ctxOf(id), ...p }; store.kv.set(`ctx:${id}`, c); return c; };
   /** Tracks background work so idle() can wait for it. */

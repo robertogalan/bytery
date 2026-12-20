@@ -72,7 +72,7 @@ export function Avatar({ id, size = 28, bare }: { id: string; size?: number; bar
   const [bad, setBad] = useState(broken.has(id));
   const [ready, setReady] = useState(false);
   return (
-    <span className="av" style={{ width: size, height: size, background: `hsl(${a?.hue ?? 220} 40% 36%)` }} {...(bare ? { 'aria-hidden': true } : { role: 'img', 'aria-label': a ? `${a.name}, ${a.machine}` : id, title: a ? `${a.name}: ${a.machine}` : id })}>
+    <span className="av" style={{ width: size, height: size, background: `hsl(${a?.hue ?? 220} 40% 36%)` }} {...(bare ? { 'aria-hidden': true } : { role: 'img', 'aria-label': a ? `${a.role}, ${a.machine}` : id, title: a ? `${a.role}: ${a.machine}` : id })}>
       {KEYS}
       {!bad && <img src={asset(`avatars/${id}.webp`)} alt="" className={ready ? 'on' : ''} ref={el => { if (el?.complete && el.naturalWidth) setReady(true); }} onLoad={() => setReady(true)} onError={() => { broken.add(id); setBad(true); }} />}
     </span>
@@ -188,7 +188,7 @@ function Dots({ label, cls }: { label: string; cls: (s: StageId) => string }) {
   return (
     <span className="strip" role="group" aria-label={label}>
       {STAGES.map(s => {
-        const c = cls(s), tip = `${ag[s]?.name ?? s}, ${roleOf(ag[s], s)}. ${DOES[s]} ${DOT_WORD[c] ?? ''}`.trim();
+        const c = cls(s), tip = `${roleOf(ag[s], s)} (${ag[s]?.name ?? s}). ${DOES[s]} ${DOT_WORD[c] ?? ''}`.trim();
         return <span key={s} className={cx('dot', c)} data-tip={tip} role="img" aria-label={tip}><Avatar id={s} size={16} bare /></span>;
       })}
     </span>

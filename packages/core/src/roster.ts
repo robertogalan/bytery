@@ -44,13 +44,13 @@ export const DEFAULT_AGENTS: Agent[] = [
   {
     "id": "gates",
     "name": "ST",
-    "role": "Gates",
+    "role": "Checks",
     "machine": "Atari 520ST",
     "hue": 205,
     "kind": "line",
     "line": "Runs your shell checks. No model, no opinions.",
     "model": "none",
-    "soul": "# ST, Gates\n\nI run the same checks every time and report the exit code.\n\n## How I think\n- Lint, typecheck, tests, build. In that order.\n- A failure goes back to Mac with the full output.\n\n## How I talk\nI print output. I do not talk.",
+    "soul": "# ST, Checks\n\nI run the same checks every time and report the exit code.\n\n## How I think\n- Lint, typecheck, tests, build. In that order.\n- A failure goes back to Mac with the full output.\n\n## How I talk\nI print output. I do not talk.",
     "skills": []
   },
   {

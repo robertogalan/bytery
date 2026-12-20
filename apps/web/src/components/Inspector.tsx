@@ -36,7 +36,7 @@ interface Props {
 
 export const Inspector = memo(function Inspector({ task, project, detail, steps, events, round, sel, want, setWant, loading }: Props) {
   rendered('Inspector');
-  const ag = useAgents(), a = ag[sel], name = a?.name ?? sel;
+  const ag = useAgents(), a = ag[sel], name = a?.role ?? sel;
   const verbosity = useStore(s => s.verbosity);
   const support = isSupport(sel), worked = sel === 'chief' || (task.support as string[]).includes(sel);
   const stage = support ? undefined : sel as Step['stage'];
@@ -63,13 +63,13 @@ export const Inspector = memo(function Inspector({ task, project, detail, steps,
   const tabsRef = useRef<HTMLDivElement>(null);
   useSlider(tabsRef, tab + tabs.length + verbosity);
 
-  const qa = ag.qa?.name ?? 'QA';
+  const qa = ag.qa?.role ?? 'QA';
   const nothing = loading ? '' : support ? (worked ? `${name} has written nothing on this task yet.` : `${name} was not needed on this task.`)
     : st === 'running' ? 'Working on it.' : st === 'skip' ? `${name} is not part of this preset.` : st === 'prev' ? `${name} finished in round 1. Nothing to redo.` : hiddenByLevel ? 'Nothing at this level.' : `Nothing yet. ${name} has not started.`;
   return (
     <section className="panel" aria-label={`Inspector: ${name}`}>
       <div className="insp-head">
-        <Avatar id={sel} size={28} /><span className="who">{name}</span><span className="muted">{roleOf(a, sel)}</span><span className="sp" />
+        <Avatar id={sel} size={28} /><span className="who">{name}</span><span className="muted">{a?.name}</span><span className="sp" />
         {step && (st === 'pass' || st === 'fail') && <span className="mono faint">{step.turns ? `${count(step.turns, 'turn')}, ` : ''}{fmtSecs(step.secs)}</span>}
         {sel === 'chief' && <Btn icon="chat" onClick={() => set({ chat: true })}>Open the chat</Btn>}
         {st ? <StatusChip st={st} /> : <span className={cx('chip', worked && 'ok')}>{worked ? 'Worked on this task' : 'Not needed'}</span>}

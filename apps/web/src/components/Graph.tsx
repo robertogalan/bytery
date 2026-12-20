@@ -110,8 +110,8 @@ export const Graph = memo(function Graph({ task, steps, round, sel, onSel, loopL
           {SUPPORT.map(s => {
             const a = ag[s], on = s === 'chief' || task.support.includes(s);
             return (
-              <button type="button" key={s} className={cx('pill', !on && 'idle')} data-id={s} aria-pressed={sel === s} aria-label={`${a?.name ?? s}, ${a?.role ?? ''}${on ? '' : ', not needed on this task'}`} onClick={() => onSel(s)}>
-                <Avatar id={s} size={28} /><span><span className="nm">{a?.name ?? s}</span><span className="rl">{a?.role}</span></span>
+              <button type="button" key={s} className={cx('pill', !on && 'idle')} data-id={s} aria-pressed={sel === s} aria-label={`${a?.role ?? s}, ${a?.name ?? ''}${on ? '' : ', not needed on this task'}`} onClick={() => onSel(s)}>
+                <Avatar id={s} size={28} /><span><span className="nm">{a?.role ?? s}</span><span className="rl">{a?.name}</span></span>
               </button>
             );
           })}
@@ -121,9 +121,9 @@ export const Graph = memo(function Graph({ task, steps, round, sel, onSel, loopL
             const st = status[k]!, step = steps.find(x => x.round === round && x.stage === s), a = ag[s];
             const done = st === 'pass' || st === 'fail';
             return (
-              <button type="button" key={s} className={cx('node', st)} data-stage={s} aria-pressed={sel === s} aria-label={`${a?.name ?? s}, ${roleOf(a, s)}, ${st === 'prev' ? 'done in round 1' : st === 'skip' ? 'not in this preset' : st}`} onClick={() => onSel(s)}>
+              <button type="button" key={s} className={cx('node', st)} data-stage={s} aria-pressed={sel === s} aria-label={`${roleOf(a, s)}, ${a?.name ?? s}, ${st === 'prev' ? 'done in round 1' : st === 'skip' ? 'not in this preset' : st}`} onClick={() => onSel(s)}>
                 <Avatar id={s} size={40} />
-                <span className="nm">{a?.name ?? s}</span><span className="rl">{roleOf(a, s)}</span>
+                <span className="nm">{roleOf(a, s)}</span><span className="rl">{a?.name}</span>
                 <span className="st"><StatusChip st={st} /></span>
                 <span className="tn">{step && done ? <Tick v={step.turns ? count(step.turns, 'turn') : fmtSecs(step.secs)} /> : ''}</span>
                 {step?.guard && <span className="shield" title="A guardrail fired here"><Icon n="shield" /></span>}

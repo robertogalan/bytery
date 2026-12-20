@@ -53,7 +53,7 @@ export const Activity = memo(function Activity() {
       <PageHead title="Activity">Everything the crew did, newest first. The level in the top bar sets how much each agent shows; pick a kind to see only that.</PageHead>
       <div className="filters" role="group" aria-label="Filters">
         {sel('p', 'All projects', projects.map(p => [p.id, p.name]))}
-        {sel('who', 'Everyone', [...agents.map(a => [a.id, a.name] as [string, string]), ['guard', 'Guardrails'], ['you', 'You']])}
+        {sel('who', 'Everyone', [...agents.map(a => [a.id, a.role] as [string, string]), ['guard', 'Guardrails'], ['you', 'You']])}
         {sel('kind', `Every kind, ${VERB[verbosity].toLowerCase()}`, KINDS)}
         {filtered && <button type="button" className="link" onClick={() => setF({ p: '', who: '', kind: '' })}>Clear filters</button>}
       </div>

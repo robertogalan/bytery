@@ -41,12 +41,12 @@ test('a support agent has its own inspector view', async ({ page, request }) => 
   const inspector = page.getByRole('region', { name: /^Inspector/ });
   // The Scribe's line is not listed under the stage that happened to be selected.
   await page.locator('.node[data-stage="qa"]').click();
-  await expect(inspector).toHaveAttribute('aria-label', 'Inspector: Amiga');
+  await expect(inspector).toHaveAttribute('aria-label', 'Inspector: QA');
   await expect(inspector).not.toContainText('decision');
   const scribe = page.locator('.pill[data-id="scribe"]');
   await scribe.click();
   await expect(scribe).toHaveAttribute('aria-pressed', 'true');
-  await expect(inspector).toHaveAttribute('aria-label', 'Inspector: Amstrad');
+  await expect(inspector).toHaveAttribute('aria-label', 'Inspector: Scribe');
   await expect(inspector).toContainText('Worked on this task');
   await expect(inspector.locator('.lines li')).toContainText(['decision']);
   // An agent that was not needed says so.

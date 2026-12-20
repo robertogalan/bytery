@@ -27,10 +27,10 @@ export default memo(function Stats() {
   const first = done.filter(s => s.round === 1);
   const rate = (st: string) => { const l = first.filter(s => s.stage === st); return l.length ? Math.round(l.filter(s => s.status === 'pass').length / l.length * 100) : null; };
   const qa = rate('qa');
-  const name = (s: string) => ag[s] ? `${ag[s]!.name}, ${s === 'gates' ? 'Gates' : ag[s]!.role}` : s;
+  const name = (s: string) => ag[s] ? `${ag[s]!.role} (${ag[s]!.name})` : s;
 
   const passRows: Row[] = STAGES.flatMap(s => { const r = rate(s); return r == null ? [] : [[name(s), r, `${r}%`] as Row]; });
-  const times = STAGES.flatMap(s => { const m = median(done.filter(x => x.stage === s && x.secs > 0).map(x => x.secs)); return m == null ? [] : [[ag[s]?.name ?? s, m] as const]; });
+  const times = STAGES.flatMap(s => { const m = median(done.filter(x => x.stage === s && x.secs > 0).map(x => x.secs)); return m == null ? [] : [[ag[s]?.role ?? s, m] as const]; });
   const maxTime = Math.max(1, ...times.map(t => t[1]));
   const timeRows: Row[] = times.map(([l, m]) => [l, m / maxTime * 100, fmtSecs(m)]);
   const buckets: [string, number][] = [['1 round', started.filter(t => t.round === 1).length], ['2 rounds', started.filter(t => t.round === 2).length], ['3 or more', started.filter(t => t.round >= 3).length], ['Blocked', tasks.filter(t => t.state === 'Blocked').length]];

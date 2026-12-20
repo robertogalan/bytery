@@ -109,8 +109,8 @@ test('a crew soul edit survives a reload', async ({ page }) => {
   await page.getByRole('group', { name: 'Agents' }).getByRole('button', { name: /Mac/ }).click();
   const soul = page.getByLabel('soul.md');
   await soul.fill(`${await soul.inputValue()}\n${mark}`);
-  await page.getByRole('button', { name: 'Save Mac' }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Mac saved' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save Builder' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Builder saved' })).toBeVisible();
   await page.reload();
   await page.getByRole('group', { name: 'Agents' }).getByRole('button', { name: /Mac/ }).click();
   await expect(page.getByLabel('soul.md')).toHaveValue(new RegExp(mark));

@@ -80,7 +80,7 @@ describe('pipeline', () => {
     expect(d.rounds).toHaveLength(2);
     expect(d.rounds[1]).toContain('The gate "check" failed');
     expect(d.events.some(e => e.kind === 'gate' && e.text === 'check failed with exit code 1.')).toBe(true);
-    expect(d.events.some(e => e.kind === 'handoff' && e.text.startsWith('Round 2 starts at Mac'))).toBe(true);
+    expect(d.events.some(e => e.kind === 'handoff' && e.text.startsWith('Round 2 starts at Builder'))).toBe(true);
   });
 
   it('runs gates with a shell and captures their output', async () => {

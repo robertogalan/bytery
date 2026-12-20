@@ -21,10 +21,10 @@ function AgentPanel({ a }: { a: Agent }) {
     if (ok && on) toast(s.installed ? `${s.name} added to ${a.name}. Run evals before it goes live.` : `${s.name} installed, pinned and added to ${a.name}`);
   }
   return (
-    <section className="panel agent" key={a.id} aria-label={a.name}>
+    <section className="panel agent" key={a.id} aria-label={a.role}>
       <div className="agent-head">
         <Avatar id={a.id} size={60} />
-        <div className="agent-who"><h2>{a.name}</h2><div className="muted">{a.role}. {a.line}</div><div className="mono faint">{a.machine}</div></div>
+        <div className="agent-who"><h2>{a.role}</h2><div className="muted">{a.line}</div><div className="mono faint">{a.name}, {a.machine}</div></div>
         <span className="sp" />
         <Field label="Model" id="model">
           <select className="input model" id="model" value={model} disabled={noModel} onChange={e => setModel(e.target.value as Model)}>
@@ -38,7 +38,7 @@ function AgentPanel({ a }: { a: Agent }) {
       </div>
       <div className="skills">
         <h3>Skills and MCP servers</h3>
-        <p className="note">Installed into Bytery's own folder and passed to {a.name} only. Nothing is read from your personal Claude Code setup. Each one is pinned to a version.</p>
+        <p className="note">Installed into Bytery's own folder and passed to the {a.role} only. Nothing is read from your personal Claude Code setup. Each one is pinned to a version.</p>
         {skills.map(s => (
           <div className="skill" key={s.id}>
             <span className="chip">{s.kind}</span>
@@ -51,7 +51,7 @@ function AgentPanel({ a }: { a: Agent }) {
       <div className="agent-foot">
         {dirty && <span className="hint inline">Unsaved changes</span>}<span className="sp" />
         <a className="btn" href="#/evals"><Icon n="flask" />Run evals first</a>
-        <Btn variant="primary" disabled={!dirty} onClick={() => api.patchAgent(a.id, { soul, model }).then(() => toast(`${a.name} saved`))}>Save {a.name}</Btn>
+        <Btn variant="primary" disabled={!dirty} onClick={() => api.patchAgent(a.id, { soul, model }).then(() => toast(`${a.role} saved`))}>Save {a.role}</Btn>
       </div>
     </section>
   );
@@ -68,7 +68,7 @@ export default memo(function Crew() {
         <div className="crew">
           <div className="panel crew-list" role="group" aria-label="Agents">
             {agents.map(x => (
-              <button type="button" key={x.id} aria-pressed={x.id === a.id} onClick={() => setSel(x.id)}><Avatar id={x.id} size={36} /><span><span className="nm">{x.name}</span><span className="rl">{x.role}</span></span></button>
+              <button type="button" key={x.id} aria-pressed={x.id === a.id} onClick={() => setSel(x.id)}><Avatar id={x.id} size={36} /><span><span className="nm">{x.role}</span><span className="rl">{x.name}</span></span></button>
             ))}
           </div>
           <AgentPanel a={a} />

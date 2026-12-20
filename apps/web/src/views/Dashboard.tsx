@@ -79,7 +79,7 @@ export const Dashboard = memo(function Dashboard() {
   const row = (t: Task, tone: string, label: string): Item => ({ k: t.id, t, tone, label });
   const buckets: [string, Item[]][] = [
     ['Needs you', [...questions.map(q => ({ k: q.id, q })), ...awake.filter(t => t.state === 'Review').map(t => row(t, 'ok', 'Review')), ...awake.filter(t => t.state === 'Blocked' && !questions.some(q => q.taskId === t.id || q.short === t.needs)).map(t => row(t, 'warn', 'Blocked'))]],
-    ['Working', running.map(t => row(t, 'run', (t.at && ag[t.at]?.name) || 'Running'))],
+    ['Working', running.map(t => row(t, 'run', (t.at && ag[t.at]?.role) || 'Running'))],
     ['Snoozed', tasks.filter(t => t.snoozed).map(t => row(t, '', snoozeText(t.snoozed!)))],
     ['Done today', awake.filter(t => t.state === 'Done' && isToday(t.updatedAt)).map(t => row(t, 'ok', 'Shipped'))],
   ];

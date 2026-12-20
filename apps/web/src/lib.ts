@@ -57,10 +57,12 @@ export function agentMap(agents: Agent[]): Record<string, Agent> {
   if (!m) { m = Object.fromEntries(agents.map(a => [a.id, a])); cache.set(agents, m); }
   return m;
 }
-export const roleOf = (a: Agent | undefined, id: AgentId) => id === 'gates' ? 'Scripted checks' : a?.role ?? id;
+/** An agent is called by its job everywhere. Its machine name (PC, Mac) is the small second line. */
+export const roleOf = (a: Agent | undefined, id: AgentId) => a?.role ?? id;
+export const machineOf = (a: Agent | undefined) => a?.name ?? '';
 /** An agent's name, or a plain-words fallback before the roster has loaded. */
-export const nameOf = (ag: Record<string, Agent>, id: AgentId, fallback: string) => ag[id]?.name ?? fallback;
-export const whoName = (w: Who, ag: Record<string, Agent>) => w === 'guard' ? 'Guardrail' : w === 'you' ? 'You' : w === 'system' ? 'Bytery' : ag[w]?.name ?? w;
+export const nameOf = (ag: Record<string, Agent>, id: AgentId, fallback: string) => ag[id]?.role ?? fallback;
+export const whoName = (w: Who, ag: Record<string, Agent>) => w === 'guard' ? 'Guardrail' : w === 'you' ? 'You' : w === 'system' ? 'Bytery' : ag[w]?.role ?? w;
 
 /* ---------- runs ---------- */
 /** Rounds that have something to show, oldest first. */

@@ -14,9 +14,9 @@ const Card = memo(function Card({ q, leaving, fresh }: { q: Question; leaving: b
   const ready = choice !== null && (choice !== 'own' || own.trim() !== '');
   const answer = () => api.answer(q.id, choice!, choice === 'own' ? own.trim() : undefined).then(() => toast(`Answered. ${q.taskId} is back in the queue.`));
   return (
-    <form className={cx('panel q', leaving && 'leave', fresh && 'enter')} data-flip={q.id} inert={leaving} aria-label={`Question from ${from?.name ?? q.from} on ${q.taskId}`} onSubmit={e => e.preventDefault()}>
+    <form className={cx('panel q', leaving && 'leave', fresh && 'enter')} data-flip={q.id} inert={leaving} aria-label={`Question from ${from?.role ?? q.from} on ${q.taskId}`} onSubmit={e => e.preventDefault()}>
       <div className="q-head">
-        <Avatar id={q.from} size={28} /><b className="px">{from?.name ?? q.from}</b><span className="muted">{from?.role}</span><span className="sp" />
+        <Avatar id={q.from} size={28} /><b className="px">{from?.role ?? q.from}</b><span className="muted">{from?.name}</span><span className="sp" />
         {q.needsHuman && <span className="chip warn"><Icon n="shield" />Your call only</span>}
         <a className="chip mono" href={`#/run/${q.taskId}`}>{q.taskId}</a>
       </div>
