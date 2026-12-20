@@ -28,7 +28,14 @@ Bytery is for one person. It runs on your laptop or your own server, on your own
 You need Node.js 24 or newer, git, and [Claude Code](https://claude.com/claude-code) logged in with a subscription.
 
 ```bash
-git clone https://github.com/robertogalan/bytery.git
+curl -fsSL https://bytery.com/install.sh | sh
+cd bytery && npm start
+```
+
+Or step by step:
+
+```bash
+git clone https://github.com/robertogalan/bytery-app.git bytery
 cd bytery
 npm install
 npm run build

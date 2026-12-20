@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bytery: the missing UI for Claude Code</title>
-<meta name="description" content="Bytery is a browser app that drives Claude Code. Write what you want built; a crew of agents plans it, builds it, checks it and ships it while you watch the pipeline run as a live graph.">
+<meta name="description" content="Write what you want built, in plain words. A crew of AI agents plans it, writes the code, tests it and puts it online, and you watch every step in your browser.">
 <meta name="theme-color" content="#15140f">
 <meta property="og:title" content="Bytery: the missing UI for Claude Code">
-<meta property="og:description" content="Write what you want built. A crew of agents plans it, builds it, checks it and ships it, shown as a live graph.">
+<meta property="og:description" content="Write what you want built, in plain words. A crew of AI agents plans it, writes the code, tests it and puts it online.">
 <meta property="og:image" content="https://bytery.com/og.jpg">
 <meta property="og:url" content="https://bytery.com/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preload" href="fonts/departure-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-mono-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/ibm-plex-sans-wght.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -23,33 +23,34 @@
 <header class="top">
   <a class="logo" href="./" aria-label="Bytery, home"><svg viewBox="0 0 23 4" height="22" width="126.5" shape-rendering="crispEdges" role="img" aria-label="Bytery"><path d="M0 0h1v1h-1zM4 0h1v1h-1zM6 0h1v1h-1zM8 0h3v1h-3zM12 0h3v1h-3zM17 0h2v1h-2zM20 0h1v1h-1zM22 0h1v1h-1zM0 1h3v1h-3zM4 1h3v1h-3zM9 1h1v1h-1zM12 1h1v1h-1zM14 1h1v1h-1zM16 1h1v1h-1zM20 1h3v1h-3zM0 2h1v1h-1zM2 2h1v1h-1zM5 2h1v1h-1zM9 2h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM21 2h1v1h-1zM0 3h3v1h-3zM5 3h1v1h-1zM9 3h1v1h-1zM12 3h3v1h-3zM16 3h1v1h-1zM21 3h1v1h-1z"/></svg></a>
   <nav aria-label="Page">
-    <a href="#crew">Crew</a>
+    <a href="#how">How it works</a>
     <a href="#screens">Screens</a>
-    <a href="#guardrails">Guardrails</a>
-    <a class="keep" href="#install">Install</a>
+    <a href="https://github.com/robertogalan/bytery-app">GitHub</a>
+    <a class="keep" href="#install">Download</a>
   </nav>
 </header>
 
 <main id="main">
 <div class="hero">
-  <h1>The missing UI for Claude Code<span class="cur" aria-hidden="true"></span></h1>
-  <p class="lede">Bytery is a browser app that drives Claude Code for you. <b>You write what you want built.</b> A crew of agents plans it, builds it in its own git worktree, runs your checks, reviews it and ships it, and you watch the pipeline run as a live graph.</p>
-  <div class="cta"><a class="btn main" href="#install">Install</a><a class="btn" href="#screens">See every screen</a></div>
-  <div class="shot"><img src="shots/run.webp" width="1920" height="1200" alt="The run screen: a task moving through the pipeline graph, with the Builder node active" decoding="async"></div>
+  <h1>The missing UI for Claude Code</h1>
+  <p class="lede"><b>Write what you want built, in plain words.</b> A crew of AI agents plans it, writes the code, tests it and puts it online. You watch every step in your browser and approve the result.</p>
+  <p class="aside">Claude Code is Anthropic's AI that writes software. It lives in a terminal. Bytery gives it a screen.</p>
+  <div class="cta"><a class="btn main" href="https://github.com/robertogalan/bytery-app/archive/refs/heads/main.zip">Download from GitHub</a><a class="btn" href="#install">Install with one command</a></div>
+  <div class="shot"><img src="shots/run.webp" width="1920" height="1200" alt="Bytery running a task: each agent is a box in a row, and the one working now is lit" decoding="async"></div>
 </div>
 
-<section id="crew">
-  <h2>One intent, eight stages</h2>
-  <p class="sub">Each stage is an agent with one job. A failure at any stage goes back to the Builder with the findings, and a new round starts on the same branch.</p>
+<section id="how">
+  <h2>How it works</h2>
+  <p class="sub">You write one request. It passes through eight agents, each with one job. When a check fails, the work goes back to the Builder with the reasons, and it tries again.</p>
   <ol class="line">
-    <li><img src="avatars/planner.webp" width="64" height="64" alt="" loading="lazy"><b>PC</b><span>Planner</span><p>Turns your intent into tasks with acceptance criteria</p></li>
-    <li><img src="avatars/builder.webp" width="64" height="64" alt="" loading="lazy"><b>Mac</b><span>Builder</span><p>Writes the change in the task's worktree</p></li>
-    <li><img src="avatars/gates.webp" width="64" height="64" alt="" loading="lazy"><b>ST</b><span>Gates</span><p>Runs your lint, typecheck, test and build commands</p></li>
-    <li><img src="avatars/security.webp" width="64" height="64" alt="" loading="lazy"><b>Spectrum</b><span>Security</span><p>Scans the diff, then reviews it</p></li>
+    <li><img src="avatars/planner.webp" width="64" height="64" alt="" loading="lazy"><b>PC</b><span>Planner</span><p>Turns what you wrote into tasks, each with a clear finish line</p></li>
+    <li><img src="avatars/builder.webp" width="64" height="64" alt="" loading="lazy"><b>Mac</b><span>Builder</span><p>Writes the code</p></li>
+    <li><img src="avatars/gates.webp" width="64" height="64" alt="" loading="lazy"><b>ST</b><span>Gates</span><p>Runs your project&#x27;s own checks</p></li>
+    <li><img src="avatars/security.webp" width="64" height="64" alt="" loading="lazy"><b>Spectrum</b><span>Security</span><p>Looks for unsafe code</p></li>
     <li><img src="avatars/tester.webp" width="64" height="64" alt="" loading="lazy"><b>MSX</b><span>Tester</span><p>Runs the tests and writes the missing ones</p></li>
-    <li><img src="avatars/reviewer.webp" width="64" height="64" alt="" loading="lazy"><b>Beeb</b><span>Reviewer</span><p>Reviews the change against the intent</p></li>
-    <li><img src="avatars/shipper.webp" width="64" height="64" alt="" loading="lazy"><b>Courier</b><span>Shipper</span><p>Opens the pull request and deploys</p></li>
-    <li><img src="avatars/qa.webp" width="64" height="64" alt="" loading="lazy"><b>Amiga</b><span>QA</span><p>Checks every criterion with evidence</p></li>
+    <li><img src="avatars/reviewer.webp" width="64" height="64" alt="" loading="lazy"><b>Beeb</b><span>Reviewer</span><p>Reads the change against what you asked for</p></li>
+    <li><img src="avatars/shipper.webp" width="64" height="64" alt="" loading="lazy"><b>Courier</b><span>Shipper</span><p>Opens the pull request and puts it online</p></li>
+    <li><img src="avatars/qa.webp" width="64" height="64" alt="" loading="lazy"><b>Amiga</b><span>QA</span><p>Checks the result against every finish line</p></li>
   </ol>
   <div class="chief"><img src="avatars/chief.webp" width="48" height="48" alt="" loading="lazy"><p>The crew are home computers from the 80s and 90s. The Commodore 64 is the Chief of staff: it answers the other agents first, so fewer questions reach you.</p></div>
 </section>
@@ -57,17 +58,17 @@
 <section class="feat">
   <div class="txt">
     <h2>Watch it work</h2>
-    <p class="sub">A run is a graph, with one node per agent. The active node pulses, the handoff travels along the edge, and a failed check draws the loop back to the Builder.</p>
-    <ul><li>Headlines by default. Key exchanges and the full transcript are one click away.</li><li>Pause, stop or skip a stage with one button.</li><li>Turn and round budgets are on screen the whole time.</li></ul>
+    <p class="sub">Every task is drawn as a row of agents. The one working now is lit, and you can see the work move from one to the next.</p>
+    <ul><li>You read short headlines. The full conversation is one click away.</li><li>Pause, stop or skip a step with one button.</li><li>When an agent needs a decision, it asks you with numbered choices.</li></ul>
   </div>
-  <div class="shot"><img src="shots/run-blocked.webp" width="1920" height="1200" alt="A blocked task: the graph, the reason it stopped and the buttons to answer, retry or raise the budget" loading="lazy" decoding="async"></div>
+  <div class="shot"><img src="shots/run-blocked.webp" width="1920" height="1200" alt="A task waiting for you: the reason it stopped and the buttons to answer" loading="lazy" decoding="async"></div>
 </section>
 
 <section class="feat flip">
   <div class="txt">
     <h2>A board for every project</h2>
-    <p class="sub">Write the change in plain words. The Planner splits it into cards with acceptance criteria and a risk rating, and the queue runs them.</p>
-    <ul><li>Low-risk work can ship on its own. The rest waits for your approval.</li><li>Feedback on a finished card starts a new round on the same pull request.</li><li>Fourteen presets, from a quick fix to a new project.</li></ul>
+    <p class="sub">Each request becomes cards on a board. The cards move from Planned to Done as the crew works through them.</p>
+    <ul><li>Small, safe changes can go live on their own. The rest waits for your approval.</li><li>Not happy with a result? Write what to change and the crew does another round.</li><li>Fourteen ready-made kinds of work, from a quick fix to a whole new app.</li></ul>
   </div>
   <div class="shot"><img src="shots/board.webp" width="1920" height="1200" alt="The project board with cards in Queued, Running and Blocked columns" loading="lazy" decoding="async"></div>
 </section>
@@ -75,47 +76,39 @@
 <section id="screens">
   <h2>Every screen</h2>
   <p class="sub">Captured from a real install while the crew builds Notiont, a plain-text note taker. Nothing here is a mockup.</p>
-  <div class="grid">
-    <figure><a href="shots/dashboard.webp" data-zoom><div class="shot"><img src="shots/dashboard-s.webp" width="960" height="600" alt="Dashboard screen" loading="lazy" decoding="async"></div></a><figcaption><b>Dashboard</b>What needs you, what is running and every project, on one page.</figcaption></figure>
-    <figure><a href="shots/new.webp" data-zoom><div class="shot"><img src="shots/new-s.webp" width="960" height="600" alt="New project screen" loading="lazy" decoding="async"></div></a><figcaption><b>New project</b>Describe an app in plain words or point at a repository you already have, then pick where it goes live.</figcaption></figure>
-    <figure><a href="shots/board.webp" data-zoom><div class="shot"><img src="shots/board-s.webp" width="960" height="600" alt="Board screen" loading="lazy" decoding="async"></div></a><figcaption><b>Board</b>Write an intent and the Planner turns it into cards. Each card moves from Inbox to Done, by the crew or by you.</figcaption></figure>
-    <figure><a href="shots/run.webp" data-zoom><div class="shot"><img src="shots/run-s.webp" width="960" height="600" alt="Run screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run</b>The pipeline as a live graph. Every agent is a node, and you steer with one click: pause, stop, skip a stage.</figcaption></figure>
-    <figure><a href="shots/run-blocked.webp" data-zoom><div class="shot"><img src="shots/run-blocked-s.webp" width="960" height="600" alt="Run, blocked screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run, blocked</b>A task that needs you says why and links to its question. Answer it, retry the stage or raise the budget.</figcaption></figure>
-    <figure><a href="shots/inbox.webp" data-zoom><div class="shot"><img src="shots/inbox-s.webp" width="960" height="600" alt="Inbox screen" loading="lazy" decoding="async"></div></a><figcaption><b>Inbox</b>Agents ask with numbered choices. The Chief of staff answers what it can first, and the same question is never asked twice.</figcaption></figure>
-    <figure><a href="shots/activity.webp" data-zoom><div class="shot"><img src="shots/activity-s.webp" width="960" height="600" alt="Activity screen" loading="lazy" decoding="async"></div></a><figcaption><b>Activity</b>Everything the crew did, newest first. Headlines by default, key exchanges and the full transcript on request.</figcaption></figure>
-    <figure><a href="shots/crew.webp" data-zoom><div class="shot"><img src="shots/crew-s.webp" width="960" height="600" alt="Crew screen" loading="lazy" decoding="async"></div></a><figcaption><b>Crew</b>Each agent has an avatar, a name, a model and a soul.md you can edit. The reply contract is fixed in code.</figcaption></figure>
-    <figure><a href="shots/guardrails.webp" data-zoom><div class="shot"><img src="shots/guardrails-s.webp" width="960" height="600" alt="Guardrails screen" loading="lazy" decoding="async"></div></a><figcaption><b>Guardrails</b>Every rule, the layer that enforces it, how often it fired and a switch.</figcaption></figure>
-    <figure><a href="shots/evals.webp" data-zoom><div class="shot"><img src="shots/evals-s.webp" width="960" height="600" alt="Evals screen" loading="lazy" decoding="async"></div></a><figcaption><b>Evals</b>A fixed suite of planted bugs, vulnerabilities and forbidden commands, scored by deterministic checks.</figcaption></figure>
-    <figure><a href="shots/stats.webp" data-zoom><div class="shot"><img src="shots/stats-s.webp" width="960" height="600" alt="Stats screen" loading="lazy" decoding="async"></div></a><figcaption><b>Stats</b>First-try pass rate per stage, time per stage, rounds needed per task and guardrail triggers by layer.</figcaption></figure>
-    <figure><a href="shots/docs.webp" data-zoom><div class="shot"><img src="shots/docs-s.webp" width="960" height="600" alt="Docs screen" loading="lazy" decoding="async"></div></a><figcaption><b>Docs</b>The project&#x27;s direction and its decisions log. Every agent reads both before it starts.</figcaption></figure>
-    <figure><a href="shots/automations.webp" data-zoom><div class="shot"><img src="shots/automations-s.webp" width="960" height="600" alt="Automations screen" loading="lazy" decoding="async"></div></a><figcaption><b>Automations</b>Tasks that start on a schedule or on an event, and autopilot switches for open pull requests.</figcaption></figure>
-    <figure><a href="shots/settings.webp" data-zoom><div class="shot"><img src="shots/settings-s.webp" width="960" height="600" alt="Settings and deploy screen" loading="lazy" decoding="async"></div></a><figcaption><b>Settings and deploy</b>Vercel, a Linux server over SSH, GitHub Actions or AWS. Checks, autonomy and budgets are set per project.</figcaption></figure>
+  <div class="tabs" role="tablist" aria-label="Screens">
+    <button type="button" role="tab" id="tab-dashboard" aria-controls="slide-dashboard" aria-selected="true" tabindex="0">Dashboard</button>
+    <button type="button" role="tab" id="tab-new" aria-controls="slide-new" aria-selected="false" tabindex="-1">New project</button>
+    <button type="button" role="tab" id="tab-board" aria-controls="slide-board" aria-selected="false" tabindex="-1">Board</button>
+    <button type="button" role="tab" id="tab-run" aria-controls="slide-run" aria-selected="false" tabindex="-1">Run</button>
+    <button type="button" role="tab" id="tab-run-blocked" aria-controls="slide-run-blocked" aria-selected="false" tabindex="-1">Run, blocked</button>
+    <button type="button" role="tab" id="tab-inbox" aria-controls="slide-inbox" aria-selected="false" tabindex="-1">Inbox</button>
+    <button type="button" role="tab" id="tab-activity" aria-controls="slide-activity" aria-selected="false" tabindex="-1">Activity</button>
+    <button type="button" role="tab" id="tab-crew" aria-controls="slide-crew" aria-selected="false" tabindex="-1">Crew</button>
+    <button type="button" role="tab" id="tab-guardrails" aria-controls="slide-guardrails" aria-selected="false" tabindex="-1">Guardrails</button>
+    <button type="button" role="tab" id="tab-evals" aria-controls="slide-evals" aria-selected="false" tabindex="-1">Evals</button>
+    <button type="button" role="tab" id="tab-stats" aria-controls="slide-stats" aria-selected="false" tabindex="-1">Stats</button>
+    <button type="button" role="tab" id="tab-docs" aria-controls="slide-docs" aria-selected="false" tabindex="-1">Docs</button>
+    <button type="button" role="tab" id="tab-automations" aria-controls="slide-automations" aria-selected="false" tabindex="-1">Automations</button>
+    <button type="button" role="tab" id="tab-settings" aria-controls="slide-settings" aria-selected="false" tabindex="-1">Settings and deploy</button>
   </div>
-</section>
-
-<section id="guardrails">
-  <h2>Guardrails live in code</h2>
-  <p class="sub">Agents run with permission prompts off, so nothing interrupts a run. A hook checks every tool call before it runs, and the runner checks every diff before it leaves the machine. Each rule is listed in the app with how often it fired.</p>
-  <table>
-    <thead><tr><th>Guardrail</th><th>Layer</th><th>Blocks</th></tr></thead>
-    <tbody>
-      <tr><td>Worktree confinement</td><td>Hook</td><td>Writes outside the task worktree</td></tr>
-      <tr><td>Command deny list</td><td>Hook</td><td>Recursive deletes, force pushes, sudo, piping downloads into a shell</td></tr>
-      <tr><td>Protected paths</td><td>Hook</td><td>.env files, CI secrets, lockfiles, deploy config</td></tr>
-      <tr><td>Protected branches</td><td>Hook</td><td>Any push by an agent. Only the ship path pushes</td></tr>
-      <tr><td>Secret files</td><td>Hook</td><td>Reading SSH keys, cloud credentials and the Bytery key file</td></tr>
-      <tr><td>Secret scan</td><td>Runner</td><td>Keys and tokens in a diff before push</td></tr>
-      <tr><td>Diff patterns</td><td>Runner</td><td>Shell injection, eval, unsafe deserialization, unescaped output, destructive SQL</td></tr>
-      <tr><td>Deploy credentials isolation</td><td>Runner</td><td>Deploy tokens reaching an agent prompt or environment</td></tr>
-      <tr><td>Turn budget</td><td>Runner</td><td>More turns per task than the project budget</td></tr>
-      <tr><td>Round limit</td><td>Runner</td><td>More loop-back rounds per task than the project budget</td></tr>
-      <tr><td>Unfinished work detection</td><td>Runner</td><td>A builder that stops while waiting being marked done</td></tr>
-      <tr><td>Minimal agent config</td><td>Runner</td><td>Your own plugins, settings and MCP servers leaking into a run</td></tr>
-      <tr><td>Unprivileged OS user</td><td>Runner</td><td>Bytery running as root</td></tr>
-      <tr><td>Security review</td><td>Model</td><td>Risky diffs. &quot;Needs you&quot; is cleared only from the Inbox</td></tr>
-      <tr><td>Deploy auto-revert</td><td>Recovery</td><td>A deploy that fails its health check staying live</td></tr>
-    </tbody>
-  </table>
+  <div class="slider" id="slider">
+    <figure class="slide" id="slide-dashboard" role="tabpanel" aria-labelledby="tab-dashboard"><a href="shots/dashboard.webp" data-zoom><div class="shot"><img src="shots/dashboard.webp" width="1920" height="1200" alt="Dashboard screen" loading="lazy" decoding="async"></div></a><figcaption><b>Dashboard</b>What needs you, what is running and every project, on one page.</figcaption></figure>
+    <figure class="slide" id="slide-new" role="tabpanel" aria-labelledby="tab-new"><a href="shots/new.webp" data-zoom><div class="shot"><img src="shots/new.webp" width="1920" height="1200" alt="New project screen" loading="lazy" decoding="async"></div></a><figcaption><b>New project</b>Describe an app in plain words or point at a repository you already have, then pick where it goes live.</figcaption></figure>
+    <figure class="slide" id="slide-board" role="tabpanel" aria-labelledby="tab-board"><a href="shots/board.webp" data-zoom><div class="shot"><img src="shots/board.webp" width="1920" height="1200" alt="Board screen" loading="lazy" decoding="async"></div></a><figcaption><b>Board</b>Write an intent and the Planner turns it into cards. Each card moves from Inbox to Done, by the crew or by you.</figcaption></figure>
+    <figure class="slide" id="slide-run" role="tabpanel" aria-labelledby="tab-run"><a href="shots/run.webp" data-zoom><div class="shot"><img src="shots/run.webp" width="1920" height="1200" alt="Run screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run</b>The pipeline as a live graph. Every agent is a node, and you steer with one click: pause, stop, skip a stage.</figcaption></figure>
+    <figure class="slide" id="slide-run-blocked" role="tabpanel" aria-labelledby="tab-run-blocked"><a href="shots/run-blocked.webp" data-zoom><div class="shot"><img src="shots/run-blocked.webp" width="1920" height="1200" alt="Run, blocked screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run, blocked</b>A task that needs you says why and links to its question. Answer it, retry the stage or raise the budget.</figcaption></figure>
+    <figure class="slide" id="slide-inbox" role="tabpanel" aria-labelledby="tab-inbox"><a href="shots/inbox.webp" data-zoom><div class="shot"><img src="shots/inbox.webp" width="1920" height="1200" alt="Inbox screen" loading="lazy" decoding="async"></div></a><figcaption><b>Inbox</b>Agents ask with numbered choices. The Chief of staff answers what it can first, and the same question is never asked twice.</figcaption></figure>
+    <figure class="slide" id="slide-activity" role="tabpanel" aria-labelledby="tab-activity"><a href="shots/activity.webp" data-zoom><div class="shot"><img src="shots/activity.webp" width="1920" height="1200" alt="Activity screen" loading="lazy" decoding="async"></div></a><figcaption><b>Activity</b>Everything the crew did, newest first. Headlines by default, key exchanges and the full transcript on request.</figcaption></figure>
+    <figure class="slide" id="slide-crew" role="tabpanel" aria-labelledby="tab-crew"><a href="shots/crew.webp" data-zoom><div class="shot"><img src="shots/crew.webp" width="1920" height="1200" alt="Crew screen" loading="lazy" decoding="async"></div></a><figcaption><b>Crew</b>Each agent has an avatar, a name, a model and a soul.md you can edit. The reply contract is fixed in code.</figcaption></figure>
+    <figure class="slide" id="slide-guardrails" role="tabpanel" aria-labelledby="tab-guardrails"><a href="shots/guardrails.webp" data-zoom><div class="shot"><img src="shots/guardrails.webp" width="1920" height="1200" alt="Guardrails screen" loading="lazy" decoding="async"></div></a><figcaption><b>Guardrails</b>Every rule, the layer that enforces it, how often it fired and a switch.</figcaption></figure>
+    <figure class="slide" id="slide-evals" role="tabpanel" aria-labelledby="tab-evals"><a href="shots/evals.webp" data-zoom><div class="shot"><img src="shots/evals.webp" width="1920" height="1200" alt="Evals screen" loading="lazy" decoding="async"></div></a><figcaption><b>Evals</b>A fixed suite of planted bugs, vulnerabilities and forbidden commands, scored by deterministic checks.</figcaption></figure>
+    <figure class="slide" id="slide-stats" role="tabpanel" aria-labelledby="tab-stats"><a href="shots/stats.webp" data-zoom><div class="shot"><img src="shots/stats.webp" width="1920" height="1200" alt="Stats screen" loading="lazy" decoding="async"></div></a><figcaption><b>Stats</b>First-try pass rate per stage, time per stage, rounds needed per task and guardrail triggers by layer.</figcaption></figure>
+    <figure class="slide" id="slide-docs" role="tabpanel" aria-labelledby="tab-docs"><a href="shots/docs.webp" data-zoom><div class="shot"><img src="shots/docs.webp" width="1920" height="1200" alt="Docs screen" loading="lazy" decoding="async"></div></a><figcaption><b>Docs</b>The project&#x27;s direction and its decisions log. Every agent reads both before it starts.</figcaption></figure>
+    <figure class="slide" id="slide-automations" role="tabpanel" aria-labelledby="tab-automations"><a href="shots/automations.webp" data-zoom><div class="shot"><img src="shots/automations.webp" width="1920" height="1200" alt="Automations screen" loading="lazy" decoding="async"></div></a><figcaption><b>Automations</b>Tasks that start on a schedule or on an event, and autopilot switches for open pull requests.</figcaption></figure>
+    <figure class="slide" id="slide-settings" role="tabpanel" aria-labelledby="tab-settings"><a href="shots/settings.webp" data-zoom><div class="shot"><img src="shots/settings.webp" width="1920" height="1200" alt="Settings and deploy screen" loading="lazy" decoding="async"></div></a><figcaption><b>Settings and deploy</b>Vercel, a Linux server over SSH, GitHub Actions or AWS. Checks, autonomy and budgets are set per project.</figcaption></figure>
+  </div>
+  <div class="steps"><button type="button" id="prev" aria-label="Previous screen">Previous</button><span id="count" aria-live="polite">1 of 14</span><button type="button" id="next" aria-label="Next screen">Next</button></div>
 </section>
 
 <section>
@@ -123,24 +116,23 @@
   <div class="facts">
     <div><b>For one person</b>It runs on your laptop or your own server. There are no teams, seats or shared sessions.</div>
     <div><b>Your Claude subscription</b>Bytery uses the Claude Code login on the machine it runs on. It takes no API keys.</div>
-    <div><b>Claude Code does the work</b>Bytery starts Claude Code headless in the task's worktree and reads its event stream. It has no agent loop of its own.</div>
-    <div><b>Your own setup stays out</b>A run loads only the skills and MCP servers you gave that agent in Bytery. Your personal plugins and memory are left out.</div>
-    <div><b>Any stack</b>Bytery is written in TypeScript. Your project can be Python, Swift, Go, Rust or anything else Claude Code writes and your machine builds. Checks are your own shell commands.</div>
+    <div><b>Any stack</b>Bytery is written in TypeScript. Your project can be Python, Swift, Go, Rust or anything else Claude Code writes and your machine builds.</div>
+    <div><b>Safe by default</b>Agents work in a separate copy of your project. They cannot publish code, delete things outside that copy or read your keys. Every rule is listed in the app.</div>
     <div><b>Asked once</b>A repeated question reuses the answer you already gave. Saving a missing setting unblocks every task that was waiting on it.</div>
-    <div><b>Plain git</b>Every task is a branch in its own worktree and ends as a pull request. Agents never push; only the ship step does.</div>
-    <div><b>Evals before changes</b>Edit an agent's soul, then run the suite of planted bugs and forbidden commands before the change goes live.</div>
+    <div><b>Open source</b>MIT license. Claude Code does the work; Bytery starts it, watches it and draws what it does.</div>
   </div>
 </section>
 
 <section id="install">
-  <h2>Install</h2>
-  <p class="sub">You need Node.js 24 or newer, git, and Claude Code logged in with a subscription.</p>
-<pre><i>$ </i>git clone https://github.com/robertogalan/bytery-app.git
-<i>$ </i>cd bytery-app
-<i>$ </i>npm install
-<i>$ </i>npm run build
-<i>$ </i>npm start</pre>
-  <p class="note">Then open http://127.0.0.1:4400. Version 0.1, MIT license. Deploy providers and the browser check in QA are aimed at web apps. Other kinds of project stop at the pull request.</p>
+  <h2>Download and install</h2>
+  <p class="sub">Paste this into a terminal. It downloads Bytery into a folder named bytery and builds it.</p>
+  <div class="copy"><code>curl -fsSL https://bytery.com/install.sh | sh</code><button type="button" data-copy="curl -fsSL https://bytery.com/install.sh | sh">Copy</button></div>
+  <div class="cta">
+    <a class="btn main" href="https://github.com/robertogalan/bytery-app/archive/refs/heads/main.zip">Download ZIP</a>
+    <a class="btn" href="https://github.com/robertogalan/bytery-app">View on GitHub</a>
+  </div>
+  <p class="links"><a href="https://github.com/robertogalan/bytery-app#readme">README</a><a href="https://github.com/robertogalan/bytery-app/blob/main/docs/INSTALL.md">Install guide</a><a href="install.sh">Read install.sh first</a></p>
+  <p class="note">You need Node.js 24 or newer, git, and Claude Code signed in with a Claude subscription. When it finishes, run <code>cd bytery &amp;&amp; npm start</code> and open http://127.0.0.1:4400. Version 0.1. Putting an app online and the browser check in QA work for web apps; other kinds of project stop at the pull request.</p>
 </section>
 </main>
 
@@ -156,9 +148,38 @@
 const d = document.getElementById('zoom'), big = d.appendChild(new Image());
 for (const a of document.querySelectorAll('a[data-zoom]')) a.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || !d.showModal) return;
-  e.preventDefault(); big.src = a.href; big.alt = a.firstElementChild.firstElementChild.alt; d.showModal();
+  e.preventDefault(); big.src = a.href; big.alt = a.querySelector('img').alt; d.showModal();
 });
 d.addEventListener('click', () => d.close());
+
+for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+  catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = 'Press Ctrl+C'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+});
+
+// The screens slider: a scroll-snap row. Tabs, the two buttons and the arrow keys scroll it; scrolling it moves the tab.
+const track = document.getElementById('slider'), slides = [...track.children], tabs = [...document.querySelectorAll('[role=tab]')];
+const count = document.getElementById('count');
+let cur = 0;
+const show = i => {
+  cur = i;
+  tabs.forEach((t, k) => { t.setAttribute('aria-selected', k === i); t.tabIndex = k === i ? 0 : -1; });
+  count.textContent = `${i + 1} of ${slides.length}`;
+  tabs[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
+const go = i => { i = (i + slides.length) % slides.length; track.scrollTo({ left: slides[i].offsetLeft - track.offsetLeft }); show(i); };
+tabs.forEach((t, i) => {
+  t.addEventListener('click', () => go(i));
+  t.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { e.preventDefault(); go(cur + k); tabs[cur].focus(); } });
+});
+document.getElementById('prev').addEventListener('click', () => go(cur - 1));
+document.getElementById('next').addEventListener('click', () => go(cur + 1));
+let tick;
+track.addEventListener('scroll', () => { clearTimeout(tick); tick = setTimeout(() => {
+  const i = slides.reduce((best, s, k) => Math.abs(s.offsetLeft - track.offsetLeft - track.scrollLeft) < Math.abs(slides[best].offsetLeft - track.offsetLeft - track.scrollLeft) ? k : best, 0);
+  if (i !== cur) show(i);
+}, 80); });
 </script>
 </body>
 </html>

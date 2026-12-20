@@ -225,7 +225,7 @@ Rules:
 ## 9.35 Questions that settle themselves
 
 - Dismissing an agent question tells the agent to decide by itself; the task goes on. A repeated question is asked once. The same wording as an answered question reuses that answer; the same wording as an open question makes the task wait on it; the Chief of staff catches differently worded repeats. One answer serves every waiting task.
-- A deploy that cannot start because of settings (no token, a rejected project name) raises one question per project and never costs a Builder round. Saving the deploy settings closes it and the waiting tasks go on.
+- A deploy that cannot start because of settings (no token, a rejected project name) raises one question per project. It costs no Builder round and blocks no task: tasks go on without a preview and wait in Review instead of shipping. Saving the deploy settings closes the question.
 - After every answer, saved setting and new decision the Chief of staff rereads the open questions of the project and closes the ones that are now settled.
 
 ## 9.36 Any stack
@@ -268,7 +268,7 @@ As built. `docs/ARCHITECTURE.md` has the layout, the HTTP API and the engine rul
 - Access: local mode binds to 127.0.0.1 with no login. Server mode has one password and HTTPS behind a reverse proxy.
 - Tests: Vitest (unit, API, engine on a fake runner) and Playwright (browser flows).
 - Claude only in v1. The runner sits behind an interface so another engine can be added later.
-- Type: IBM Plex Sans for the interface, IBM Plex Mono for ids, code and output, Departure Mono (a pixel font) for the wordmark and agent names.
+- Type: IBM Plex Sans for the interface, IBM Plex Mono for ids, code and output, Space Mono for agent names and display text. The wordmark is the bytery.com block logo, drawn as a vector.
 
 ## 13. Out of scope for v1
 

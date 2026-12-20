@@ -33,8 +33,8 @@ export async function newProject(request: APIRequestContext, name = `E2e ${Date.
   if (patch) expect((await request.patch(`/api/projects/${p.id}`, { data: patch })).ok()).toBeTruthy();
   return p;
 }
-export async function newTask(request: APIRequestContext, projectId: string, intent: string): Promise<Task> {
-  const res = await request.post(`/api/projects/${projectId}/tasks`, { data: { intent } });
+export async function newTask(request: APIRequestContext, projectId: string, intent: string, preset?: string): Promise<Task> {
+  const res = await request.post(`/api/projects/${projectId}/tasks`, { data: { intent, preset } });
   expect(res.ok(), await res.text()).toBeTruthy();
   return (await res.json() as Task[])[0]!;
 }

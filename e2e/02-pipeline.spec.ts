@@ -22,6 +22,17 @@ test('a flaky task shows two rounds and the loop-back edge', async ({ page, requ
   await expect(rounds.nth(1)).toBeFocused();
 });
 
+test('stages a preset leaves out stay in their own column of the graph', async ({ page, request }) => {
+  const p = await newProject(request);
+  const t = await newTask(request, p.id, 'Fix a typo', 'quick-fix');
+  await waitState(request, t.id, 'Done');
+  await open(page, `/run/${t.id}`);
+  await expect(page.locator('.node.skip').first()).toBeVisible();
+  const lefts = await page.locator('.graph-row .node').evaluateAll(ns => ns.map(n => Math.round(n.getBoundingClientRect().left)));
+  expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+  expect(new Set(lefts).size).toBe(8);
+});
+
 test('a support agent has its own inspector view', async ({ page, request }) => {
   const p = await newProject(request);
   const t = await newTask(request, p.id, 'Add a streak counter');

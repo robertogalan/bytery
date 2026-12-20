@@ -45,7 +45,7 @@ class Halt extends Error {
 
 type Card = { short: string; detail: string; options: string[] };
 type Outcome = { t: 'pass' } | { t: 'fail'; reason: string; user?: boolean } | { t: 'rerun' } | { t: 'wait' };
-type Pending = { qid: string; kind: 'agent' | 'security' | 'turns' | 'rounds' | 'planner' | 'deploy' };
+type Pending = { qid: string; kind: 'agent' | 'security' | 'turns' | 'rounds' | 'planner' };
 /** Engine state of one task that is not part of the wire types. */
 interface Ctx {
   /** Branch the task was cut from and ships to. */
@@ -73,17 +73,15 @@ interface Ctx {
   criteriaHit: string[];
   /** The commit that took this task's merge out of the base branch after a failed release. */
   reverted: string | null;
-  /** The user chose to ship this task without a preview deploy. */
-  noPreview: boolean;
 }
 const DAY = 86_400_000;
 const GATE_TIMEOUT = 600_000;
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, noPreview: false };
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
 const BUDGET_OPTIONS = ['Raise the budget by 60 turns and continue', 'Stop and keep the branch', 'Split the rest into a new task'];
-const DEPLOY_OPTIONS = ['Try the deploy again', 'Go on without a preview for the waiting tasks'];
+const DEPLOY_OPTIONS = ['I fixed the deploy settings'];
 const SECURITY_OPTIONS = ['Approve and continue', 'Send it back to the Builder', 'Stop the task'];
 const RISKS: Risk[] = ['Low', 'Medium', 'High'];
 const WRITERS: AgentId[] = ['builder', 'tester'];
@@ -402,36 +400,28 @@ export function createEngine(deps: EngineDeps) {
 
   const waitingOn = (qid: string) => store.all('tasks').filter(t => ctxOf(t.id).pending?.qid === qid);
 
+  /** The open question about deploy settings of a project, if there is one. */
+  const deployTrouble = (projectId: string) => store.all('questions').find(q => q.status === 'open' && q.from === 'shipper' && inProject(q, projectId));
   /**
    * A deploy that never started (no token, a rejected name, no network) is not the code's fault, so the Builder is
-   * not asked to fix it. Every task that hits it waits on one question, and all of them go on when it is settled.
+   * not asked to fix it and the task is not stopped. The project gets one question, however many tasks hit it.
    */
-  function deployQuestion(task: Task, note: string): Outcome {
-    const short = `The preview deploy cannot run: ${first(note, 160)}`;
-    const same = store.all('tasks').filter(t => t.projectId === task.projectId).map(t => ctxOf(t.id).pending)
-      .map(p => (p?.kind === 'deploy' ? store.get('questions', p.qid) : undefined)).find(q => q?.status === 'open');
-    const q = store.put('questions', same ? { ...same, short } : {
+  function deployQuestion(task: Task, note: string) {
+    const short = `The deploy cannot run: ${first(note, 160)}`;
+    const same = deployTrouble(task.projectId);
+    if (!same) store.toast(`${P(task.projectId).name}: ${first(short, 120)}`);
+    store.put('questions', same ? { ...same, short } : {
       id: `q-${randomUUID().slice(0, 8)}`, taskId: task.id, from: 'shipper', short, suggestion: '', options: DEPLOY_OPTIONS, needsHuman: false, status: 'open', answer: null, createdAt: Date.now(),
-      detail: 'Nothing was deployed, so the code is not at fault. Fix the deploy settings of the project and every task waiting on this goes on by itself.',
+      detail: 'Nothing was deployed, so the code is not at fault. Tasks go on without a preview and wait in Review instead of shipping. Fix the deploy settings of the project and this closes by itself.',
     });
-    setCtx(task.id, { pending: { qid: q.id, kind: 'deploy' } });
-    block(task.id, short);
-    return { t: 'wait' };
   }
 
-  /** Deploy settings or credentials changed: tasks that waited on them try again, and the Chief looks at the open questions. */
+  /** Deploy settings or credentials changed: the deploy question closes, and the Chief looks at the open questions. */
   function settingsChanged(projectId: string) {
     const project = P(projectId);
     store.kv.set(`setup:${projectId}:${project.deploy.provider}`, false);
-    for (const t of store.all('tasks').filter(t => t.projectId === projectId)) {
-      const pend = ctxOf(t.id).pending;
-      if (pend?.kind !== 'deploy') continue;
-      const q = store.get('questions', pend.qid);
-      if (q?.status === 'open') store.put('questions', { ...q, status: 'answered', answer: 'Closed by Bytery: the deploy settings changed.' });
-      setCtx(t.id, { pending: null });
-      say(atTask(t), 'system', 'system', 1, 'The deploy settings changed, so the deploy is tried again.');
-      if (t.state === 'Blocked') requeue(t.id);
-    }
+    const q = deployTrouble(projectId);
+    if (q) store.put('questions', { ...q, status: 'answered', answer: 'Closed by Bytery: the deploy settings changed.' });
     triage(projectId, `The deploy settings of the project were just changed. Provider: ${project.deploy.provider}. Credentials: ${project.deploy.connected ? 'stored' : 'not stored'}. Settings: ${JSON.stringify(project.deploy.config)}.`);
   }
 
@@ -460,8 +450,8 @@ export function createEngine(deps: EngineDeps) {
     const q = store.put('questions', { ...q0, status: 'dismissed' });
     for (const t of waitingOn(qid)) {
       const kind = ctxOf(t.id).pending!.kind;
-      if (kind !== 'agent' && kind !== 'deploy') continue;
-      setCtx(t.id, { pending: null, ...(kind === 'agent' ? { answer: `Question: ${q.short}\nThe user dismissed this question. Decide it yourself: take the simplest safe option and say which one you took.` } : {}) });
+      if (kind !== 'agent') continue;
+      setCtx(t.id, { pending: null, answer: `Question: ${q.short}\nThe user dismissed this question. Decide it yourself: take the simplest safe option and say which one you took.` });
       if (t.state === 'Blocked') requeue(t.id);
     }
     return q;
@@ -480,11 +470,6 @@ export function createEngine(deps: EngineDeps) {
     const ctx = ctxOf(task.id);
     if (ctx.pending?.qid !== q.id) return q;
     const kind = ctx.pending.kind;
-    if (kind === 'deploy') {
-      // One question, many tasks: all of them go on.
-      for (const t of waitingOn(q.id)) { setCtx(t.id, { pending: null, noPreview: choice === 1 }); if (t.state === 'Blocked') requeue(t.id); }
-      return q;
-    }
     setCtx(task.id, { pending: null });
     // The same answer may settle what other tasks of this project are asking.
     if (kind === 'agent' || kind === 'planner') triage(task.projectId, `The user just answered a question from ${task.id}.\nQuestion: ${q.short}\nAnswer: ${value}`);
@@ -683,9 +668,13 @@ export function createEngine(deps: EngineDeps) {
           } catch (e) { say(at, 'shipper', 'deploy', 1, `I pushed the branch but could not open the pull request: ${msg(e)}`); }
         }
       } else say(at, 'shipper', 'deploy', 2, 'This repository has no remote, so the branch stays local.');
-      if (project.deploy.provider !== 'none' && !ctxOf(id).noPreview) {
+      if (project.deploy.provider !== 'none') {
         const { res } = await deploy(task, project, 'preview', env.wt, task.branch!);
-        if (!res.ok && res.id === null) return deployQuestion(task, res.note);
+        if (!res.ok && res.id === null) {
+          deployQuestion(task, res.note);
+          say(at, 'shipper', 'handoff', 1, `${reply.headline} There is no preview: the deploy settings need fixing.`);
+          return { t: 'pass' };
+        }
         if (!res.ok) return { t: 'fail', reason: `The preview deploy failed: ${res.note}` };
         store.patch('tasks', id, { preview: res.url });
       }
@@ -853,7 +842,7 @@ export function createEngine(deps: EngineDeps) {
     await git.snapshot(env.wt, id).catch(() => {});
     // full-auto ships anything, low-risk ships Low only, before-ship and each-stage always stop in Review.
     const auto = project.autonomy === 'full-auto' || (project.autonomy === 'low-risk' && task.risk === 'Low');
-    if (ships && auto && !task.askShip) {
+    if (ships && auto && !task.askShip && !deployTrouble(project.id)) {
       const r = await ship(task, env);
       if (!r.ok) return loopBack(id, r.reason);
       say(atTask(task, 'shipper'), 'shipper', 'handoff', 1, task.risk === 'Low' ? 'Low risk, so I shipped it without asking.' : `Full auto is on, so I shipped this ${task.risk.toLowerCase()} risk change without asking.`);
@@ -862,7 +851,7 @@ export function createEngine(deps: EngineDeps) {
       return false;
     }
     await scribe(T(id), env);
-    store.patch('tasks', id, { state: 'Review', needs: null });
+    store.patch('tasks', id, { state: 'Review', needs: ships && deployTrouble(project.id) ? 'Ready. Shipping waits for the deploy settings to be fixed.' : null });
     say(atTask(task), 'system', 'system', 1, ships ? `${id} is ready for your review.` : `${id} is finished. Its report is in the log.`);
     store.toast(`${id} is ready for review.`);
     return false;
@@ -873,6 +862,8 @@ export function createEngine(deps: EngineDeps) {
     if (!task) throw new UserError('No such task.', 404);
     if (task.state !== 'Review') throw new UserError('Only a task in Review can be approved.', 409);
     if (shipping.has(id)) throw new UserError('This task is already shipping.', 409);
+    const trouble = P(task.projectId).deploy.provider !== 'none' && deployTrouble(task.projectId);
+    if (trouble) throw new UserError(`Fix the deploy settings first. ${trouble.short}`, 409);
     shipping.add(id);
     try {
       say(atTask(task), 'you', 'user', 1, 'Approved.');
@@ -1283,6 +1274,8 @@ export function createEngine(deps: EngineDeps) {
     /** On server start: whatever was Running goes on from its last snapshot, at the stage it was on. */
     recover() {
       for (const t of store.all('tasks').filter(t => t.state === 'Running' && !t.paused)) spawn(run(t.id, true));
+      // Tasks an earlier version stopped on the deploy question go on; it no longer stops tasks.
+      for (const t of store.all('tasks')) if ((ctxOf(t.id).pending?.kind as string) === 'deploy') { setCtx(t.id, { pending: null }); if (t.state === 'Blocked') store.patch('tasks', t.id, { state: 'Queued', needs: null }); }
       // A task left waiting on a question that was dismissed before dismissing moved tasks on.
       for (const q of store.all('questions').filter(q => q.status === 'dismissed')) if (waitingOn(q.id).length) dismiss(q.id);
       pump();

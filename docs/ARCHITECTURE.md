@@ -107,9 +107,10 @@ requires the session cookie; local mode needs no login but only answers the app 
   (`hook`), and the Chief can point at an open question that means the same (`same_as`). One answer
   requeues every task waiting on the question.
 - A deploy that never started (no token, a rejected name, no network: `DeployResult.id === null`) is not
-  sent to the Builder. Every task that hits it waits on one Shipper question for the project.
-- `settingsChanged(projectId)` runs when deploy settings or credentials are saved: tasks waiting on the
-  deploy question are requeued and the question is closed. It, a user answer and a new decision all call
+  sent to the Builder and does not stop the task: the task goes on without a preview, the project gets one
+  Shipper question, and while that question is open tasks wait in Review instead of shipping.
+- `settingsChanged(projectId)` runs when deploy settings or credentials are saved: the deploy question is
+  closed. It, a user answer and a new decision all call
   `triage`, where the Chief rereads the open agent questions of the project and closes the ones the
   change settled.
 - Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,

@@ -779,39 +779,30 @@ describe('ship path', () => {
 });
 
 describe('blockers that settle themselves', () => {
-  it('holds every task behind one question when the deploy cannot start, and goes on when the settings change', async () => {
+  it('does not stop tasks when the deploy cannot start: one question for the project, shipping waits, and it clears when the settings change', async () => {
     const deployer = fakeDeployer();
     let token = false;
     const real = deployer.provider;
     deployer.provider = id => ({ ...real(id), deploy: async ctx => (token ? real(id).deploy(ctx) : { ok: false, url: null, id: null, note: 'No Vercel token is stored for this project.' }) });
     w = await world({ deployer });
-    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', deploy: { provider: 'vercel', config: {}, connected: false } });
+    // Low risk tasks would ship on their own here.
+    w.store.patch('projects', w.project.id, { autonomy: 'low-risk', deploy: { provider: 'vercel', config: {}, connected: false } });
     const [a] = await w.engine.fileTasks(w.project.id, 'First small fix', 'quick-fix');
     const [b] = await w.engine.fileTasks(w.project.id, 'Second small fix', 'quick-fix');
     await w.engine.idle();
-    // The Builder is not sent a problem it cannot fix: no new round, and one question for both tasks.
-    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Blocked', at: 'shipper', round: 1 });
+    // Nobody is blocked and the Builder got no extra round: both wait in Review, with one question in the Inbox.
+    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 1, preview: null, needs: 'Ready. Shipping waits for the deploy settings to be fixed.' });
     const open = w.store.all('questions').filter(q => q.status === 'open');
     expect(open).toHaveLength(1);
-    expect(open[0]).toMatchObject({ from: 'shipper', short: 'The preview deploy cannot run: No Vercel token is stored for this project.' });
+    expect(open[0]).toMatchObject({ from: 'shipper', short: 'The deploy cannot run: No Vercel token is stored for this project.' });
+    await expect(w.engine.approve(a!.id)).rejects.toThrow('Fix the deploy settings first');
     token = true;
     w.engine.settingsChanged(w.project.id);
     await w.engine.idle();
-    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null, round: 1 });
     expect(w.store.all('questions').map(q => q.status)).toEqual(['answered']);
-  });
-
-  it('lets the waiting tasks go on without a preview when the user picks that', async () => {
-    const deployer = fakeDeployer();
-    const real = deployer.provider;
-    deployer.provider = id => ({ ...real(id), deploy: async () => ({ ok: false, url: null, id: null, note: 'Could not reach Vercel.' }) });
-    w = await world({ deployer });
-    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', deploy: { provider: 'vercel', config: {}, connected: true } });
-    const t = await w.go('Small fix');
-    expect(t.state).toBe('Blocked');
-    w.engine.answer(w.store.all('questions')[0]!.id, 1);
+    await w.engine.approve(a!.id);
     await w.engine.idle();
-    expect(w.task(t.id)).toMatchObject({ state: 'Review', preview: null });
+    expect(w.task(a!.id).state).toBe('Done');
   });
 
   it('asks a repeated question once: the second task waits on the first one\'s question, and one answer serves both', async () => {
