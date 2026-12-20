@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Skill } from '@bytery/core';
-import { git, head } from './git.ts';
+import { checkRepo, git, head } from './git.ts';
 import { findSkillDirs } from './runner.ts';
 import type { Store } from './store.ts';
 
@@ -14,9 +14,10 @@ export async function installSkill(store: Store, dataDir: string, id: string): P
   if (!skill) throw new Error('No such skill.');
   const dir = path.join(dataDir, 'skills', id);
   const url = /^(\/|\.|[\w+.-]+:\/\/|[\w.-]+@)/.test(skill.src) ? skill.src : `https://${skill.src}`;
+  checkRepo(url);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(path.dirname(dir), { recursive: true });
-  await git(path.dirname(dir), ['clone', '-q', '--depth', '1', url, dir]);
+  await git(path.dirname(dir), ['clone', '-q', '--depth', '1', '--', url, dir]);
   const sha = await head(dir);
   try {
     if (skill.kind === 'Skill') {

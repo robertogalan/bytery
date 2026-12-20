@@ -4,7 +4,8 @@
  * keeps its reference when an unrelated message arrives and its component does not re-render.
  */
 import { useSyncExternalStore } from 'react';
-import type { ByteryEvent, Level, ServerMessage, Snapshot, Step, Task, TaskDetail } from './core.ts';
+import type { Level, ServerMessage, Snapshot, Step, Task, TaskDetail } from './core.ts';
+import type { Provider } from './providers.tsx';
 
 export type Conn = 'connecting' | 'open' | 'reconnecting' | 'login';
 export interface Toast { id: number; text: string; kind: 'info' | 'error' }
@@ -12,6 +13,9 @@ export interface State {
   snap: Snapshot | null;
   conn: Conn;
   details: Record<string, TaskDetail>;
+  /** From GET /api/providers, loaded the first time a screen needs it. */
+  providers: Provider[] | null;
+  providersError: string;
   verbosity: Level;
   theme: 'dark' | 'light';
   chat: boolean;
@@ -25,7 +29,7 @@ const UI_KEY = 'bytery.ui';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY) || '{}') as Partial<State>; } catch { return {}; } })();
 
 let state: State = {
-  snap: null, conn: 'connecting', details: {},
+  snap: null, conn: 'connecting', details: {}, providers: null, providersError: '',
   verbosity: saved.verbosity === 2 || saved.verbosity === 3 ? saved.verbosity : 1,
   theme: saved.theme === 'light' ? 'light' : 'dark',
   chat: saved.chat === true && window.innerWidth > 900,
@@ -118,8 +122,15 @@ function applyToDetails(details: State['details'], m: ServerMessage): State['det
   return details;
 }
 
+/**
+ * Local changes still on their way to the server, by `kind:id`. A server row for one of them keeps the local
+ * change on top until its request settles, so two quick moves do not flicker back to the first one's answer.
+ */
+export const pending = new Map<string, Record<string, unknown>>();
+
 export function apply(m: ServerMessage) {
   if (m.t === 'toast') { toast(m.text); return; }
+  if (m.t === 'upsert' && pending.size) { const mine = pending.get(`${m.k}:${m.v.id}`); if (mine) m = { ...m, v: { ...m.v, ...mine } }; }
   if (m.t === 'snapshot') { set({ snap: m.s, details: {} }); return; }
   if (!state.snap) return;
   set({ snap: applyToSnapshot(state.snap, m), details: applyToDetails(state.details, m) });
@@ -135,15 +146,22 @@ export function patchLocal<K extends keyof Lists>(k: K, id: string, patch: Recor
   return prev;
 }
 
-/* ---------- derived data, memoised on the array identity ---------- */
-const stepCache = new WeakMap<Step[], Map<string, Step[]>>();
-export function stepsByTask(steps: Step[]): Map<string, Step[]> {
-  let m = stepCache.get(steps);
-  if (!m) {
-    m = new Map();
-    for (const s of steps) { const l = m.get(s.taskId); if (l) l.push(s); else m.set(s.taskId, [s]); }
-    stepCache.set(steps, m);
-  }
-  return m;
+/* ---------- derived data ---------- */
+const memo = new Map<string, { input: unknown; out: unknown[] }>();
+/**
+ * A derived list that keeps its identity. It recomputes only when `input` is a new array, and returns the
+ * previous result when the new one holds the same rows. A message about one task then leaves every other
+ * task's lists untouched, so their components do not render.
+ */
+export function derive<I, O>(key: string, input: I, f: (i: I) => O[]): O[] {
+  const m = memo.get(key);
+  if (m && m.input === input) return m.out as O[];
+  const next = f(input), prev = m?.out as O[] | undefined;
+  const out = prev && prev.length === next.length && prev.every((x, i) => x === next[i]) ? prev : next;
+  memo.set(key, { input, out });
+  return out;
 }
-export const eventsOf = (events: ByteryEvent[], taskId: string) => events.filter(e => e.taskId === taskId);
+const list = <K extends keyof Lists>(s: State, k: K) => (s.snap ? s.snap[k] : EMPTY) as Lists[K];
+export const useTasksOf = (projectId: string) => useStore(s => derive(`tasks:${projectId}`, list(s, 'tasks'), l => l.filter(t => t.projectId === projectId).sort((a, b) => a.position - b.position)));
+export const useStepsOf = (taskId: string): Step[] => useStore(s => derive(`steps:${taskId}`, list(s, 'steps'), l => l.filter(x => x.taskId === taskId)));
+export const useOpenQuestions = () => useStore(s => derive('questions:open', list(s, 'questions'), l => l.filter(q => q.status === 'open').sort((a, b) => b.createdAt - a.createdAt)));

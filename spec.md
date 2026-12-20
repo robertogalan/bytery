@@ -134,7 +134,8 @@ Enforced in code, outside the model (Claude Code hooks and the runner):
 - Worktree confinement: writes outside the task's worktree are refused.
 - Command deny list: destructive shell commands (recursive deletes outside the worktree, force pushes, disk and system commands, piping downloads into a shell).
 - Protected paths: `.env` files, CI secrets, lockfiles and deploy config need an explicit task flag to change.
-- Protected branches: agents push only to the task branch. Main and staging change only through the Shipper's path.
+- Protected branches: agents never push. Every clone's push address is disabled; main, staging and the task branch change only through the Shipper's path.
+- Secret files: SSH keys, cloud credentials and Bytery's own key file are never readable by an agent.
 - Secret scan on every diff before push.
 - Diff patterns: shell injection, `eval`, unsafe deserialization, unescaped template output, destructive SQL.
 - Budgets: 200 turns per task, 3 rounds, concurrency cap.

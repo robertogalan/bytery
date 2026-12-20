@@ -48,8 +48,8 @@ browser  --REST-->  server routes  -->  store (SQLite)  -->  bus  --WebSocket-->
 
 ## HTTP API
 
-All bodies are JSON. Errors are `{ error: string }` with a 4xx or 5xx status. Server mode requires the
-session cookie (see Auth); local mode needs nothing.
+All bodies are JSON, 1 MB at most. Errors are `{ error: string }` with a 4xx or 5xx status. Server mode
+requires the session cookie; local mode needs no login but only answers the app itself (see Auth).
 
 | Method and path | Body | Result |
 |---|---|---|
@@ -59,12 +59,12 @@ session cookie (see Auth); local mode needs nothing.
 | GET `/api/tasks/:id` | | `TaskDetail` |
 | GET `/api/recording/:taskId` | | recording JSON |
 | POST `/api/projects` | `{ name, desc?, repo?, intent?, deployProvider? }` | `Project`. No `repo` + `intent` = New project preset |
-| PATCH `/api/projects/:id` | partial `Project` (not `id`, `key`, `seq`) | `Project` |
+| PATCH `/api/projects/:id` | partial `Project` (not `id`, `key`, `seq`). `deploy.config` takes the provider's non-secret fields and `healthUrl` | `Project` |
 | DELETE `/api/projects/:id` | | `{ ok: true }` |
-| PUT `/api/projects/:id/secrets` | `{ provider, values: Record<string,string> }` | `{ ok: true }` (write-only, encrypted) |
+| PUT `/api/projects/:id/secrets` | `{ provider, values: Record<string,string> }`. `values` takes the provider's secret fields | `{ ok: true }` (write-only, encrypted) |
 | POST `/api/projects/:id/promote` | | `{ ok: true }` staging to main through the gates |
 | POST `/api/projects/:id/tasks` | `{ intent, preset? }` | `Task[]` (Planner output; fast path without a model when `preset` is quick-fix) |
-| PATCH `/api/tasks/:id` | `{ state?, position?, snoozed?, pri?, title? }` | `Task` |
+| PATCH `/api/tasks/:id` | `{ state?, position?, snoozed?, pri?, title? }`. `snoozed` is an ISO time or null | `Task` |
 | POST `/api/tasks/:id/steer` | `{ how: SteerAction }` | `Task` |
 | POST `/api/tasks/:id/feedback` | `{ text }` | `Task` (starts a new round) |
 | POST `/api/tasks/:id/approve` | | `Task` (ships it) |
@@ -80,14 +80,17 @@ session cookie (see Auth); local mode needs nothing.
 | POST `/api/projects/:id/decisions` | `{ text }` | `Decision` |
 | POST `/api/evals/run` | `{ only?: string[] }` | `EvalState` (progress arrives as `evals` messages) |
 | POST `/api/chat` | `{ text, projectId?, taskId? }` | `ChatMessage` (the reply arrives as an `upsert` on `chat`) |
-| POST `/api/login` | `{ password }` | sets the session cookie |
+| POST `/api/login` | `{ password }` | sets the session cookie. 429 after five wrong passwords in a minute from one address |
 | GET `/ws` | | WebSocket of `ServerMessage` |
 | GET `/shots/*` | | QA screenshots |
 
 ## Engine rules
 
 - One running task per project, first in first out by `position`. A global cap limits concurrent runner
-  processes (`BYTERY_CONCURRENCY`, default 2).
+  processes (`BYTERY_CONCURRENCY`, default 2). Planner calls, chat replies and eval cases on the model wait
+  for a slot under the same cap, so `POST /api/projects/:id/tasks` can take as long as the runs ahead of it.
+- A snoozed task (`snoozed` holds an ISO time) is skipped by the queue. The automations loop wakes it when
+  the time has passed.
 - A task owns one branch (`bytery/<task-id>`), one worktree and one pull request for its whole life.
 - A round runs the preset's stages in order. Any of these sends the task back to the Builder with the
   findings and starts the next round: a failed gate, a Security fail, a Tester fail, a Reviewer bug, a QA
@@ -99,7 +102,24 @@ session cookie (see Auth); local mode needs nothing.
 - Questions: an agent's `question` card goes to the Chief of staff first. If it answers, the stage reruns
   with the answer. Otherwise the question goes to the Inbox and the task waits. `needs_human` from
   Security skips the Chief and can only be cleared from the Inbox.
-- Risk: Low ships on its own (under `low-risk` autonomy); Medium and High stop in Review for approval.
+- Autonomy: `full-auto` ships any risk without approval, `low-risk` ships Low only, `before-ship` and
+  `each-stage` always stop in Review. `each-stage` also pauses after every stage until Resume.
+- Shipping: one merge at a time per project. A failed production health check rolls the deploy back and
+  reverts the merge on the base branch (pushed like any ship). When the task ships again, that revert is
+  undone first, so the whole change lands.
+- `origin`'s push address is `DISABLED` in every clone. Only the ship path pushes, by naming the fetch
+  address itself.
+- "Review a PR": a pull request named in the intent (`#123` or its URL) is fetched into the worktree
+  (`git fetch origin pull/<n>/head`) and the review runs on its diff. Without one, the review covers the
+  base branch and a headline says so.
+- Autopilot (three switches) checks the pull requests of tasks in Review every five minutes: failing
+  checks, merge conflicts and review comments not sent before each start one Builder round. These rounds
+  count against the round limit.
+- Signal vs noise: a review finding may name a review criterion by number. That criterion's `hits` goes
+  up, and `fixed` goes up when the next review no longer names it. A guardrail's `acted` goes up when the
+  round after its send-back passes the same stage.
+- Housekeeping, once a day in the automations loop: level 3 events and run folders are deleted 30 days
+  after the work is over. Level 1 and 2 events stay.
 - The worktree is snapshotted to `refs/bytery/wip/<task>` every few minutes and on failure; a retry
   resumes from it.
 - Levels: contract headlines are level 1, assistant prose is level 2, tool calls and raw output are level 3.
@@ -126,5 +146,15 @@ provider itself.
 
 ## Auth
 
-Local mode (`BYTERY_HOST=127.0.0.1`, the default) has no login. Server mode (`BYTERY_PASSWORD` set) needs
-the password once; the server sets a signed, http-only cookie.
+Local mode (`BYTERY_HOST=127.0.0.1`, the default) has no login. So that a page on another site cannot
+drive it through your browser, `/api`, `/ws` and `/shots` answer 403 when the `Origin` header is not the
+server's own origin or the dev origin (`http://localhost:5173`, `http://127.0.0.1:5173`), and when the
+`Host` header is not `localhost`, `127.0.0.1` or `[::1]` (the Host check only applies while the server is
+bound to a loopback address).
+
+Server mode (`BYTERY_PASSWORD` set) needs the password once; the server sets a signed, http-only cookie.
+Every `/api`, `/ws` and `/shots` route needs it, however the path is spelled. Five wrong passwords from
+one address lock the login for that address for a minute.
+
+Bytery refuses to start as root unless `BYTERY_ALLOW_ROOT=1`: agents run commands with the server's own
+rights. `docs/GUARDRAILS.md` lists every guardrail, what it cannot stop and what covers the gap.

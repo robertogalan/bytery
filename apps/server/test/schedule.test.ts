@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSchedule, parseSchedule } from '../src/schedule.ts';
+import { parseSchedule } from '../src/schedule.ts';
 
 // Month is 0-based. 2026-12-20 is a Sunday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0, ms = 0) => new Date(y, mo, d, h, mi, s, ms);
@@ -68,19 +68,5 @@ describe('parseSchedule', () => {
       'monthly 1 08:00', '0 2 * * *', 'task.approved',
     ];
     for (const spec of bad) expect(parseSchedule(spec), JSON.stringify(spec)).toBeNull();
-  });
-});
-
-describe('describeSchedule', () => {
-  it('uses plain words', () => {
-    expect(describeSchedule('weekly mon 08:00')).toBe('Every Monday at 08:00');
-    expect(describeSchedule('WEEKLY sun 9:05')).toBe('Every Sunday at 09:05');
-    expect(describeSchedule('daily 02:00')).toBe('Every day at 02:00');
-    expect(describeSchedule('hourly')).toBe('Every hour');
-    expect(describeSchedule('every 15m')).toBe('Every 15 minutes');
-    expect(describeSchedule('every 1m')).toBe('Every minute');
-    expect(describeSchedule('every 1h')).toBe('Every hour');
-    expect(describeSchedule('every 6h')).toBe('Every 6 hours');
-    expect(describeSchedule('whenever')).toBe('Not a valid schedule');
   });
 });

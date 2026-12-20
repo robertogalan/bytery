@@ -21,15 +21,28 @@ export const isRemoteUrl = (repo: string) => /^[\w+.-]+:\/\/|^[\w.-]+@[\w.-]+:/.
 export const hasRemote = (repoDir: string) => ok(repoDir, ['remote', 'get-url', 'origin']);
 export const head = (cwd: string) => git(cwd, ['rev-parse', 'HEAD']);
 
+/** A repo address goes straight to git clone, so it may not be an option ("-x") or a transport that runs a command ("ext::sh -c ..."). */
+export function checkRepo(repo: string): void {
+  if (/^\s*(-|[\w+.-]+::)/.test(repo)) throw new Error('That repository address is not allowed.');
+}
+
+/**
+ * Agents never push, and a hook cannot see a push hidden in a script. So origin's push address is DISABLED
+ * in every clone, and the ship path names the real address itself (push below).
+ */
+export const disablePush = (repoDir: string) => ok(repoDir, ['remote', 'set-url', '--push', 'origin', 'DISABLED']);
+
 /** Clones the project repo, or starts an empty one (New project) with a first commit so worktrees have a base. */
 export async function ensureRepo(dir: string, repo: string, main: string): Promise<void> {
   if (existsSync(path.join(dir, '.git'))) {
-    if (await hasRemote(dir)) await ok(dir, ['fetch', '--prune', 'origin']);
+    if (await hasRemote(dir)) { await disablePush(dir); await ok(dir, ['fetch', '--prune', 'origin']); }
     return;
   }
+  checkRepo(repo);
   mkdirSync(path.dirname(dir), { recursive: true });
   if (repo) {
-    await git(path.dirname(dir), ['clone', repo, dir]);
+    await git(path.dirname(dir), ['clone', '--', repo, dir]);
+    await disablePush(dir);
     // An empty remote has no commit to branch from.
     if (!(await ok(dir, ['rev-parse', 'HEAD']))) await firstCommit(dir, main);
     return;
@@ -129,7 +142,27 @@ export async function discard(wt: string): Promise<void> {
   await git(wt, ['clean', '-qfd']);
 }
 
-export const push = (wt: string, branch: string) => git(wt, ['push', '-q', '-u', 'origin', `${branch}:${branch}`]);
+/** The ship path's push, to origin's fetch address (its push address is DISABLED). */
+export async function push(cwd: string, branch: string): Promise<void> {
+  await git(cwd, ['push', '-q', await git(cwd, ['remote', 'get-url', 'origin']), `${branch}:${branch}`]);
+  // origin/<branch> follows what was just pushed.
+  await ok(cwd, ['fetch', '-q', 'origin', branch]);
+}
+
+/** Undoes one commit on a branch of the clone with a new commit, and returns that commit. */
+export async function revert(repoDir: string, branch: string, sha: string): Promise<string> {
+  await git(repoDir, ['checkout', '-q', branch]);
+  const merge = (await git(repoDir, ['rev-list', '--parents', '-n', '1', sha])).split(' ').length > 2;
+  try { await git(repoDir, ['revert', '--no-edit', ...(merge ? ['-m', '1'] : []), sha]); }
+  catch (e) { await ok(repoDir, ['revert', '--abort']); throw e; }
+  return head(repoDir);
+}
+
+/** Puts a pull request's head on the task branch, so a review runs on that diff. */
+export async function checkoutPr(wt: string, number: number): Promise<void> {
+  await git(wt, ['fetch', '-q', 'origin', `pull/${number}/head`]);
+  await git(wt, ['reset', '-q', '--hard', 'FETCH_HEAD']);
+}
 
 /** Merges the task branch into its base inside the project clone. Used when there is no pull request to merge. */
 export async function mergeLocal(repoDir: string, branch: string, base: string): Promise<void> {

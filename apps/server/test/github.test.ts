@@ -152,6 +152,19 @@ describe('github wrapper', () => {
     });
   });
 
+
+  it('prState: reads mergeable and the review comments of every page', async () => {
+    const f = fake({ stdout: '{"mergeable":"CONFLICTING"}' }, { stdout: '{"id":11,"body":"Rename this","path":"src/a.ts"}\n{"id":12,"body":null,"path":null}\n' });
+    expect(await createGitHub(f.exec).prState({ cwd, number: 7 })).toEqual({ mergeable: 'conflict', reviewComments: [{ id: 11, body: 'Rename this', path: 'src/a.ts' }, { id: 12, body: '', path: '' }] });
+    expect(f.calls).toEqual([
+      { cmd: 'gh', args: ['pr', 'view', '7', '--json', 'mergeable'], cwd },
+      { cmd: 'gh', args: ['api', '--paginate', 'repos/{owner}/{repo}/pulls/7/comments', '--jq', '.[] | {id, body, path}'], cwd },
+    ]);
+    const state = async (mergeable: string) => (await createGitHub(fake({ stdout: JSON.stringify({ mergeable }) }, { stdout: '' }).exec).prState({ cwd, number: 7 })).mergeable;
+    expect([await state('MERGEABLE'), await state('UNKNOWN')]).toEqual(['clean', 'unknown']);
+    await expect(createGitHub(fake({ code: 1, stderr: 'no pull requests found' }).exec).prState({ cwd, number: 7 })).rejects.toThrow('no pull requests found');
+  });
+
   it('listIssues: builds the command and parses the list', async () => {
     const f = fake({ stdout: JSON.stringify([{ number: 3, title: 'Bug', body: 'It breaks' }, { number: 4, title: 'No body', body: null }]) });
     expect(await createGitHub(f.exec).listIssues({ cwd, label: 'bug' })).toEqual([

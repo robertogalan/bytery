@@ -1,7 +1,6 @@
 import type { Schedule } from './ports.ts';
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Parsed =
   | { kind: 'daily'; h: number; m: number }
@@ -56,16 +55,4 @@ export function parseSchedule(spec: string): Schedule | null {
       return d;
     },
   };
-}
-
-export function describeSchedule(spec: string): string {
-  const p = parse(spec);
-  if (!p) return 'Not a valid schedule';
-  if (p.kind === 'hourly') return 'Every hour';
-  if (p.kind === 'every') {
-    const unit = p.unit === 'm' ? 'minute' : 'hour';
-    return p.n === 1 ? `Every ${unit}` : `Every ${p.n} ${unit}s`;
-  }
-  const time = `${String(p.h).padStart(2, '0')}:${String(p.m).padStart(2, '0')}`;
-  return p.kind === 'daily' ? `Every day at ${time}` : `Every ${DAY_NAMES[p.day]} at ${time}`;
 }

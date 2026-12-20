@@ -1,9 +1,10 @@
 /** Every number here is computed from what the server sent. Nothing is estimated; empty data says so. */
+import { memo } from 'react';
 import { STAGES } from '../core.ts';
 import type { GuardLayer } from '../core.ts';
 import { useList } from '../store.ts';
-import { agentMap, fmtSecs, median } from '../lib.ts';
-import { Empty } from '../components/ui.tsx';
+import { count, fmtSecs, median } from '../lib.ts';
+import { Empty, PageHead, useAgents } from '../components/ui.tsx';
 
 type Row = [label: string, pct: number, value: string];
 function Bars({ title, rows, tone, empty }: { title: string; rows: Row[]; tone?: 'ok'; empty: string }) {
@@ -17,9 +18,9 @@ function Bars({ title, rows, tone, empty }: { title: string; rows: Row[]; tone?:
   );
 }
 
-export function Stats() {
+export default memo(function Stats() {
   const tasks = useList('tasks'), steps = useList('steps'), guardrails = useList('guardrails'), projects = useList('projects');
-  const ag = agentMap(useList('agents'));
+  const ag = useAgents();
   const started = tasks.filter(t => t.round > 0), shipped = tasks.filter(t => t.state === 'Done').length;
   const mRounds = median(started.map(t => t.round)), mTurns = median(started.filter(t => t.turns > 0).map(t => t.turns));
   const done = steps.filter(s => s.status === 'pass' || s.status === 'fail');
@@ -42,10 +43,9 @@ export function Stats() {
 
   return (
     <div className="page">
-      <h1 tabIndex={-1}>Stats</h1>
-      <p className="sub">Computed from what this server holds right now: {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'} and {done.length} finished {done.length === 1 ? 'step' : 'steps'} across {projects.length} {projects.length === 1 ? 'project' : 'projects'}.</p>
+      <PageHead title="Stats">Computed from what this server holds right now: {count(tasks.length, 'task')} and {count(done.length, 'finished step')} across {count(projects.length, 'project')}.</PageHead>
       <div className="facts">
-        <div><b>{shipped}</b><span>tasks shipped</span></div>
+        <div><b>{shipped}</b><span>{shipped === 1 ? 'task' : 'tasks'} shipped</span></div>
         <div><b>{mRounds ?? 'n/a'}</b><span>rounds per task, median</span></div>
         <div><b>{mTurns ?? 'n/a'}</b><span>turns per task, median</span></div>
         <div><b>{qa == null ? 'n/a' : `${qa}%`}</b><span>passed QA on the first round</span></div>
@@ -58,4 +58,4 @@ export function Stats() {
       </div>
     </div>
   );
-}
+});

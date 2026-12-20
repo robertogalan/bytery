@@ -61,6 +61,8 @@ export interface GitHub {
   mergePr(o: { cwd: string; number: number }): Promise<void>;
   /** Combined status of the PR's checks. */
   prChecks(o: { cwd: string; number: number }): Promise<'pass' | 'fail' | 'pending' | 'none'>;
+  /** Whether the PR merges cleanly, and the review comments left on its lines. */
+  prState(o: { cwd: string; number: number }): Promise<{ mergeable: 'clean' | 'conflict' | 'unknown'; reviewComments: { id: number; body: string; path: string }[] }>;
   /** Waits for the newest run of a workflow on a branch. */
   waitForWorkflow(o: { cwd: string; workflow: string; branch: string; timeoutMs: number }): Promise<{ ok: boolean; url: string | null }>;
   listIssues(o: { cwd: string; label: string }): Promise<{ number: number; title: string; body: string }[]>;

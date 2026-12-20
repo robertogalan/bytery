@@ -85,7 +85,8 @@ All settings are environment variables.
 | `BYTERY_DATA` | `~/.bytery` | Database, encryption key, repository clones, worktrees, run logs, skills |
 | `BYTERY_PASSWORD` | unset | Turns on the login. Required on a server |
 | `BYTERY_RUNNER` | `claude` | `fake` runs scripted agents with no model |
-| `BYTERY_CONCURRENCY` | `2` | Claude Code processes allowed at once |
+| `BYTERY_CONCURRENCY` | `2` | Claude Code processes allowed at once: task runs, the Planner, chat and evals together |
+| `BYTERY_ALLOW_ROOT` | unset | `1` lets Bytery start as root. Without it Bytery refuses, because agents run commands with its rights |
 | `BYTERY_CLAUDE_TOKEN` | unset | A token from `claude setup-token`, for hosts where you cannot sign in interactively |
 
 ## Updating

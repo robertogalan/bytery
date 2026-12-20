@@ -100,13 +100,41 @@ describe('store', () => {
     expect(store.artifacts('T-1')).toMatchObject({ rounds: ['First pass'], guide: { why: 'w' } });
     store.addDeploy({ projectId: 'p', taskId: null, ts: 1, env: 'production', ok: true, url: 'u', id: 'd1', sha: 's', note: '' });
     expect(store.deploys('p')).toHaveLength(1);
-    store.bump('deny'); store.bump('deny', true);
+    store.bump('deny'); store.bump('deny'); store.acted('deny');
     expect(store.get('guardrails', 'deny')).toMatchObject({ fired: 2, acted: 1 });
     store.put('tasks', task('T-1'));
     store.put('steps', step('T-1'));
     store.removeTask('T-1');
     expect(store.get('tasks', 'T-1')).toBeNull();
     expect(store.stepsOf('T-1')).toEqual([]);
+    store.close();
+  });
+});
+
+describe('growth', () => {
+  it('deletes old level 3 events of tasks that are over, and nothing else', () => {
+    const { store } = open();
+    store.put('tasks', task('T-done', { state: 'Done' }));
+    store.put('tasks', task('T-open', { state: 'Review' }));
+    const ev = (taskId: string | null, lvl: 1 | 2 | 3, ts: number) => store.event({ projectId: null, taskId, round: null, stage: null, who: 'system', kind: 'system', lvl, text: `${taskId} ${lvl} ${ts}`, ts });
+    for (const id of ['T-done', 'T-open', 'T-deleted', null]) for (const lvl of [1, 2, 3] as const) for (const ts of [100, 900]) ev(id, lvl, ts);
+    expect(store.pruneDetail(500)).toBe(3);
+    expect(store.eventsOf('T-done').map(e => e.text)).toEqual(['T-done 1 100', 'T-done 1 900', 'T-done 2 100', 'T-done 2 900', 'T-done 3 900']);
+    expect(store.eventsOf('T-open')).toHaveLength(6);
+    expect(store.eventsOf('T-deleted')).toHaveLength(5);
+    expect(store.eventsOf('T-done', 1).map(e => e.lvl)).toEqual([1, 1]);
+    expect(store.pruneDetail(500)).toBe(0);
+    store.close();
+  });
+
+  it('caps the chat in the snapshot at the newest 200 and reads steps of several tasks in one query', () => {
+    const { store } = open();
+    for (let i = 1; i <= 205; i++) store.put('chat', { id: `c-${i}`, who: 'you', text: `m${i}`, ts: i });
+    const chat = store.snapshot(meta).chat;
+    expect([chat.length, chat[0]!.text, chat.at(-1)!.text]).toEqual([200, 'm6', 'm205']);
+    for (const id of ['T-1', 'T-2', 'T-3']) store.put('steps', step(id));
+    expect(store.stepsOf('T-1', 'T-3').map(s => s.taskId)).toEqual(['T-1', 'T-3']);
+    expect(store.stepsOf()).toEqual([]);
     store.close();
   });
 });

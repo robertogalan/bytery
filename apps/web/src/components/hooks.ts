@@ -14,7 +14,7 @@ export function useSlider(ref: RefObject<HTMLElement | null>, active: unknown) {
     const el = ref.current;
     if (!el) return;
     const place = () => {
-      const on = el.querySelector<HTMLElement>(':scope > [aria-pressed=true], :scope > [aria-selected=true], :scope > [aria-current=page]');
+      const on = el.querySelector<HTMLElement>(':scope > [aria-checked=true], :scope > [aria-selected=true], :scope > [aria-current=page]');
       el.style.setProperty('--sx', `${on ? on.offsetLeft : 0}px`);
       el.style.setProperty('--sw', String(on ? on.offsetWidth : 0));
     };
@@ -76,7 +76,9 @@ export function useFresh(keys: string[]): (k: string) => boolean {
   const now = performance.now();
   const first = seen.current === null;
   const map = seen.current ?? new Map<string, number>();
-  for (const k of keys) if (!map.has(k)) map.set(k, first ? -1e9 : now);
+  // A whole page of rows at once ("show older") is a load, not news: it does not animate.
+  const added = keys.filter(k => !map.has(k)), quiet = first || added.length > 24;
+  for (const k of added) map.set(k, quiet ? -1e9 : now);
   useEffect(() => { seen.current = map; });
   return k => now - (map.get(k) ?? now) < 600;
 }
@@ -86,6 +88,23 @@ export function useWindow<T>(list: T[], from: 'start' | 'end', step = 300) {
   const [n, setN] = useState(step);
   const hidden = Math.max(0, list.length - n);
   return { shown: hidden ? (from === 'start' ? list.slice(0, n) : list.slice(-n)) : list, hidden, more: () => setN(x => x + step) };
+}
+
+/**
+ * Remembers what had the focus when an overlay opened and gives it back when the overlay closes.
+ * `within` is the overlay's selector: if the focus already moved somewhere else (a new screen's heading), it stays there.
+ */
+export function useReturnFocus(open: boolean, within: string) {
+  const back = useRef<Element | null>(null), was = useRef(open);
+  // Read during render: once the overlay is on screen its own autofocus has already taken the focus.
+  if (open && !was.current) back.current = document.activeElement;
+  was.current = open;
+  useEffect(() => {
+    if (open) return;
+    const now = document.activeElement, b = back.current;
+    back.current = null;
+    if (b instanceof HTMLElement && b.isConnected && (!now || now === document.body || now.closest(within))) b.focus({ preventScroll: true });
+  }, [open, within]);
 }
 
 /** Keeps a closing overlay mounted long enough to animate out. */

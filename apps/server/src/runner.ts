@@ -34,6 +34,20 @@ export interface RunOpts {
 export interface RunResult { text: string; turns: number; ok: boolean; error?: string; guards: GuardHit[] }
 export interface Runner { name: 'claude' | 'fake'; run(opts: RunOpts): Promise<RunResult> }
 
+/** The "Unprivileged OS user" guardrail: agents run commands with Bytery's own rights, so root is refused. */
+export const rootError = (uid = process.getuid?.(), allow = process.env.BYTERY_ALLOW_ROOT): string | null =>
+  uid === 0 && allow !== '1' ? 'Bytery does not run as root, because its agents run commands with the same rights. Start it as a normal user, or set BYTERY_ALLOW_ROOT=1.' : null;
+
+const HOST_SECRETS = /^(BYTERY_PASSWORD|BYTERY_CLAUDE_TOKEN|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|VERCEL_TOKEN|NETLIFY_AUTH_TOKEN|CLOUDFLARE_API_TOKEN|FLY_API_TOKEN|NPM_TOKEN|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN)$/;
+/** The server's environment for a child that runs agent or project code (a run, a gate): without the host's own tokens. */
+export const childEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv =>
+  ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_SECRETS.test(k))), ...extra });
+
+/** Ends a child started with `detached: true` together with everything it started. */
+export function killTree(pid: number | undefined, signal: NodeJS.Signals = 'SIGKILL'): void {
+  if (pid) try { process.kill(-pid, signal); } catch { /* already gone */ }
+}
+
 export const hookPath = (): string => createRequire(import.meta.url).resolve('@bytery/core/hook');
 
 export function readGuardLog(file: string): GuardHit[] {
@@ -94,7 +108,7 @@ const summary = (input: Record<string, unknown>) =>
 const resultText = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b as { text?: string }).text ?? '').join('\n') : '';
 
-export function createClaudeRunner(o: { dataDir: string; bin?: string }): Runner {
+export function createClaudeRunner(o: { dataDir: string; bin?: string; idleMs?: number }): Runner {
   const bin = o.bin ?? findClaude() ?? 'claude';
   return {
     name: 'claude',
@@ -119,12 +133,8 @@ export function createClaudeRunner(o: { dataDir: string; bin?: string }): Runner
         ...(mcpFile ? ['--mcp-config', mcpFile] : []),
         ...(opts.readOnly ? ['--disallowed-tools', 'Write,Edit,MultiEdit,NotebookEdit'] : []),
       ];
-      const env: NodeJS.ProcessEnv = {
-        ...process.env, ...opts.env,
-        BYTERY_WORKTREE: opts.cwd, BYTERY_GUARD_LOG: guardLog, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-      };
       // The server's own secrets are not the agent's business.
-      delete env.BYTERY_PASSWORD; delete env.BYTERY_CLAUDE_TOKEN;
+      const env = childEnv({ ...opts.env, BYTERY_WORKTREE: opts.cwd, BYTERY_GUARD_LOG: guardLog, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
       const token = process.env.BYTERY_CLAUDE_TOKEN;
       if (token) {
         // With a setup-token the run needs nothing from ~/.claude, so it gets a config folder of its own.
@@ -134,13 +144,18 @@ export function createClaudeRunner(o: { dataDir: string; bin?: string }): Runner
       }
 
       return new Promise<RunResult>(resolve => {
-        const child = spawn(bin, args, { cwd: opts.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-        let rest = '', stderr = '', last = '';
+        // Its own process group, so a stop also ends the shells, servers and MCP processes the run started.
+        const child = spawn(bin, args, { cwd: opts.cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+        let rest = '', stderr = '', last = '', silent = '';
         let result: { subtype?: string; is_error?: boolean; num_turns?: number; result?: string } | null = null;
         let turns = 0;
-        const onAbort = () => child.kill('SIGTERM');
-        opts.signal?.addEventListener('abort', onAbort, { once: true });
-        if (opts.signal?.aborted) onAbort();
+        let hard: NodeJS.Timeout | undefined;
+        const stop = () => { killTree(child.pid, 'SIGTERM'); hard ??= setTimeout(() => killTree(child.pid), 5000); };
+        opts.signal?.addEventListener('abort', stop, { once: true });
+        if (opts.signal?.aborted) stop();
+        // A run that prints nothing for this long is hung (a tool call alone is capped at 10 minutes).
+        const idleMs = o.idleMs ?? 30 * 60_000;
+        const idle = setTimeout(() => { silent = `Claude Code was silent for ${Math.round(idleMs / 60_000)} minutes, so the run was stopped.`; stop(); }, idleMs);
 
         const line = (raw: string) => {
           if (!raw.trim()) return;
@@ -163,6 +178,7 @@ export function createClaudeRunner(o: { dataDir: string; bin?: string }): Runner
         };
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', (chunk: string) => {
+          idle.refresh();
           const lines = (rest + chunk).split('\n');
           rest = lines.pop() ?? '';
           lines.forEach(line);
@@ -170,9 +186,11 @@ export function createClaudeRunner(o: { dataDir: string; bin?: string }): Runner
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (c: string) => { stderr = (stderr + c).slice(-4000); });
         const done = (error?: string) => {
-          opts.signal?.removeEventListener('abort', onAbort);
+          opts.signal?.removeEventListener('abort', stop);
+          clearTimeout(idle); clearTimeout(hard);
           line(rest);
           const guards = readGuardLog(guardLog);
+          if (silent) return resolve({ text: last, turns, ok: false, error: silent, guards });
           if (opts.signal?.aborted) return resolve({ text: last, turns: result?.num_turns ?? turns, ok: false, error: 'aborted', guards });
           if (!result) return resolve({ text: last, turns, ok: false, error: error ?? (stderr.trim() || 'Claude Code ended without a result.'), guards });
           const ok = !result.is_error && result.subtype === 'success';

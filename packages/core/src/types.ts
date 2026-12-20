@@ -93,6 +93,7 @@ export interface Task {
   preview: string | null;
   /** Why it is blocked, in one line. */
   needs: string | null;
+  /** ISO timestamp the task sleeps until. The queue skips it; the automations loop wakes it. */
   snoozed: string | null;
   /** Name of the automation that created it. */
   auto: string | null;

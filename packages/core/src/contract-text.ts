@@ -35,7 +35,8 @@ export const CONTRACT_TEXT: Record<AgentId, string> = {
 }`,
   reviewer: `{
   "headline": string,
-  "findings": [{ "group": "bug | maintainability | non_blocking", "text": string, "file": string }],
+  "findings": [{ "group": "bug | maintainability | non_blocking", "text": string, "file": string,
+                 "criterion": number | null }],   // number of the review criterion it breaks, when it breaks one
   "guide": { "why": string, "steps": [{ "title": string, "why": string, "files": string[] }] }
 }`,
   shipper: `{

@@ -3,7 +3,6 @@
  * in the UI. The persona (soul.md) is editable; this is not, because the pipeline parses it.
  */
 import { z } from 'zod';
-import type { AgentId } from './types.ts';
 
 /** A question for the user, rendered as a tappable card. */
 export const Card = z.object({
@@ -43,7 +42,7 @@ export const CONTRACTS = {
   }),
   reviewer: z.object({
     headline: z.string(),
-    findings: z.array(z.object({ group: z.enum(['bug', 'maintainability', 'non_blocking']), text: z.string(), file: z.string().default('') })).default([]),
+    findings: z.array(z.object({ group: z.enum(['bug', 'maintainability', 'non_blocking']), text: z.string(), file: z.string().default(''), criterion: z.number().int().min(1).nullish() })).default([]),
     guide: z.object({ why: z.string(), steps: z.array(z.object({ title: z.string(), why: z.string(), files: z.array(z.string()).default([]) })) }),
   }),
   shipper: z.object({

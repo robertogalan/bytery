@@ -1,10 +1,10 @@
 /** The queue and the pipeline. Rules: docs/ARCHITECTURE.md "Engine rules" and spec sections 2 to 4, 6, 7 and 9. */
 import { spawn as spawnProc } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  CONTRACT_TEXT, Card_TEXT, PRESETS, looksUnfinished, parseReply, presetById, rateRisk, scanDiff,
+  CONTRACT_TEXT, Card_TEXT, PRESETS, inside, looksUnfinished, parseReply, presetById, rateRisk, scanDiff,
 } from '@bytery/core';
 import type {
   AgentId, Column, ContractId, EventKind, Gate, Level, Preset, Project, Question, Reply, Risk, StageId, Step, StepStatus,
@@ -12,6 +12,7 @@ import type {
 } from '@bytery/core';
 import * as git from './git.ts';
 import type { DeployCtx, DeployEnv, DeployResult, Deployer, GitHub, Secrets } from './ports.ts';
+import { childEnv, killTree } from './runner.ts';
 import type { RunResult, Runner } from './runner.ts';
 import type { Store } from './store.ts';
 
@@ -22,11 +23,10 @@ export interface EngineDeps {
   deployer: Deployer;
   secrets: Secrets;
   github: GitHub;
-  /** Tasks running at once (BYTERY_CONCURRENCY). */
+  /** Runs and other model calls (Planner, chat, evals) going at once (BYTERY_CONCURRENCY). */
   concurrency?: number;
   /** How often a builder run is snapshotted. */
   wipMs?: number;
-  gateTimeoutMs?: number;
   healthTimeoutMs?: number;
 }
 export type Engine = ReturnType<typeof createEngine>;
@@ -67,8 +67,16 @@ interface Ctx {
   securityCleared: number | null;
   skip: boolean;
   planPreset: string | null;
+  /** Guardrails that sent the task back, and the stage (or the ship) that has to pass for them to count as acted on. */
+  sentBy: { guards: string[]; stage: StageId | 'ship' } | null;
+  /** Review criteria the last review reported, by id. */
+  criteriaHit: string[];
+  /** The commit that took this task's merge out of the base branch after a failed release. */
+  reverted: string | null;
 }
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null };
+const DAY = 86_400_000;
+const GATE_TIMEOUT = 600_000;
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
@@ -87,12 +95,10 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 /** Runs a gate command. The command comes from the project owner, so a shell is the point here. */
 function sh(cmd: string, cwd: string, timeoutMs: number, signal: AbortSignal): Promise<{ code: number; output: string }> {
   return new Promise(resolve => {
-    const env = { ...process.env };
-    delete env.BYTERY_PASSWORD; delete env.BYTERY_CLAUDE_TOKEN;
-    const child = spawnProc('sh', ['-c', cmd], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawnProc('sh', ['-c', cmd], { cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let output = '', note = '';
     // The gate is its own process group, so a timeout takes its children down with it.
-    const kill = (why: string) => { note = why; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+    const kill = (why: string) => { note = why; killTree(child.pid); };
     const timer = setTimeout(() => kill(`\nTimed out after ${Math.round(timeoutMs / 1000)} s.`), timeoutMs);
     const onAbort = () => kill('\nStopped.');
     signal.addEventListener('abort', onAbort, { once: true });
@@ -128,8 +134,10 @@ export function createEngine(deps: EngineDeps) {
   const chatDir = path.join(dataDir, 'chat');
   mkdirSync(chatDir, { recursive: true });
 
-  const repoOf = (projectId: string) => path.join(dataDir, 'repos', projectId);
-  const wtOf = (taskId: string) => path.join(dataDir, 'worktrees', taskId.toLowerCase());
+  /** Ids become folder names, so nothing but letters, digits and dashes gets near a path. */
+  const safe = (id: string) => { if (!/^[a-z0-9][a-z0-9-]*$/i.test(id)) throw new UserError('That id is not valid.'); return id; };
+  const repoOf = (projectId: string) => path.join(dataDir, 'repos', safe(projectId));
+  const wtOf = (taskId: string) => path.join(dataDir, 'worktrees', safe(taskId).toLowerCase());
   const T = (id: string) => store.get('tasks', id)!;
   const P = (id: string) => store.get('projects', id)!;
   const nameOf = (id: AgentId) => store.get('agents', id)?.name ?? id;
@@ -137,6 +145,25 @@ export function createEngine(deps: EngineDeps) {
   const setCtx = (id: string, p: Partial<Ctx>): Ctx => { const c = { ...ctxOf(id), ...p }; store.kv.set(`ctx:${id}`, c); return c; };
   /** Tracks background work so idle() can wait for it. */
   const spawn = (p: Promise<unknown>) => { const j = p.catch(e => console.error('bytery:', e)).finally(() => jobs.delete(j)); jobs.add(j); };
+
+  /** Model calls outside a task run (Planner, chat, evals) wait here for a free slot under the same cap. */
+  let held = 0;
+  const waiting: (() => void)[] = [];
+  async function withSlot<T>(f: () => Promise<T>): Promise<T> {
+    while (active.size + held >= cap) {
+      if (stopping) throw new UserError('Bytery is shutting down.', 503);
+      await new Promise<void>(r => waiting.push(r));
+    }
+    held++;
+    try { return await f(); } finally { held--; if (!stopping) pump(); }
+  }
+  /** One merge at a time per project: every ship uses the same checkout of the clone. */
+  const locks = new Map<string, Promise<unknown>>();
+  function locked<T>(key: string, f: () => Promise<T>): Promise<T> {
+    const p = (locks.get(key) ?? Promise.resolve()).then(f, f);
+    locks.set(key, p.catch(() => {}));
+    return p;
+  }
 
   interface At { projectId: string | null; taskId: string | null; round: number | null; stage: StageId | null }
   const say = (at: At, who: Who, kind: EventKind, lvl: Level, text: string, tool?: string) =>
@@ -155,7 +182,7 @@ export function createEngine(deps: EngineDeps) {
       role, cwd: o.cwd, prompt: clip(o.prompt, 100_000),
       system: o.system ?? `${agent.soul}\nReply contract (end your turn with exactly this JSON):\n${CONTRACT_TEXT[role]}\n${Card_TEXT}`,
       model: agent.model === 'none' ? 'sonnet' : agent.model, maxTurns: o.maxTurns, runDir: o.runDir, signal: o.signal, readOnly: o.readOnly, skills,
-      env: { ...(o.allowProtected ? { BYTERY_ALLOW_PROTECTED: '1' } : {}), ...(disabled.length ? { BYTERY_DISABLED: disabled.join(',') } : {}) },
+      env: { BYTERY_DATA: dataDir, ...(o.allowProtected ? { BYTERY_ALLOW_PROTECTED: '1' } : {}), ...(disabled.length ? { BYTERY_DISABLED: disabled.join(',') } : {}) },
       onEvent: i => {
         if (i.kind === 'text') say(o.at, role, 'line', 2, i.text);
         else if (i.kind === 'tool') say(o.at, role, 'tool', 3, i.text, i.tool);
@@ -224,7 +251,7 @@ export function createEngine(deps: EngineDeps) {
       `## Acceptance criteria\n${list(task.criteria.map(c => c.text))}`,
       project.direction && `## Project direction\n${project.direction}`,
       decisions.length && `## Decisions log\n${list(decisions)}`,
-      project.criteria.length && `## Review criteria\n${list(project.criteria.map(c => c.text))}`,
+      project.criteria.length && `## Review criteria\n${project.criteria.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
     ].filter(Boolean).join('\n\n');
   }
   const part = (title: string, body: string) => (body ? `\n\n## ${title}\n${body}` : '');
@@ -265,6 +292,18 @@ export function createEngine(deps: EngineDeps) {
     setCtx(id, { pending: { qid: q.id, kind } });
     addSupport(id, 'chief');
     block(id, needs);
+  }
+
+  /** A guardrail sent the task back. It counts as acted on once that stage (or the ship) passes: settle(). */
+  function sentBack(id: string, guards: string[], stage: StageId | 'ship') {
+    for (const g of guards) store.bump(g);
+    setCtx(id, { sentBy: { guards, stage } });
+  }
+  function settle(id: string, stage: StageId | 'ship') {
+    const s = ctxOf(id).sentBy;
+    if (s?.stage !== stage) return;
+    for (const g of s.guards) store.acted(g);
+    setCtx(id, { sentBy: null });
   }
 
   /** Starts the next round. Returns false when the round budget stopped it. */
@@ -340,12 +379,12 @@ export function createEngine(deps: EngineDeps) {
       setCtx(task.id, { answer: `Question: ${q.short}\nAnswer from the user: ${value}` });
       requeue(task.id);
     } else if (kind === 'planner') {
-      spawn(plan(P(task.projectId), task.intent, ctx.planPreset ?? undefined, { reuse: task, answer: `Question: ${q.short}\nAnswer from the user: ${value}`, auto: task.auto })
+      spawn(withSlot(() => plan(P(task.projectId), task.intent, ctx.planPreset ?? undefined, { reuse: task, answer: `Question: ${q.short}\nAnswer from the user: ${value}`, auto: task.auto }))
         .then(() => pump(), e => { store.patch('tasks', task.id, { needs: `Planning failed: ${first(msg(e), 200)}` }); }));
     } else if (kind === 'security') {
       if (choice === 0) { setCtx(task.id, { securityCleared: task.round }); requeue(task.id); }
       else if (choice === 2) stop();
-      else { store.bump('security-review', true); loopBack(task.id, `Security needs a change: ${q.short}\n${q.detail}\nThe user says: ${value}`, true); requeue(task.id); }
+      else { sentBack(task.id, ['security-review'], 'security'); loopBack(task.id, `Security needs a change: ${q.short}\n${q.detail}\nThe user says: ${value}`, true); requeue(task.id); }
     } else if (choice === 0) {
       store.patch('tasks', task.id, { extraTurns: task.extraTurns + 60 });
       if (kind === 'rounds') { setCtx(task.id, { extraRounds: ctx.extraRounds + 1 }); loopBack(task.id, ctx.pendingReason || 'One more round', true); }
@@ -365,7 +404,7 @@ export function createEngine(deps: EngineDeps) {
 
   async function refreshDiff(task: Task, env: Env): Promise<git.Diff> {
     const d = await git.diff(env.wt, env.base);
-    store.kv.set(`ctx:${task.id}:diff`, d.text);
+    store.kv.set(`ctx:${task.id}:diff`, clip(d.text, 2_000_000));
     store.patch('tasks', task.id, { add: d.add, del: d.del });
     return d;
   }
@@ -402,7 +441,7 @@ export function createEngine(deps: EngineDeps) {
       const d = await commit(task, env, task.title);
       if (store.get('guardrails', 'unfinished')?.on && (looksUnfinished(text) || reply.status !== 'done')) {
         const why = `Unfinished work: ${nameOf('builder')} stopped before the work was done. ${reply.headline}`;
-        store.bump('unfinished', true);
+        sentBack(id, ['unfinished'], 'builder');
         store.patch('steps', step.id, { guard: why });
         say(atTask(task), 'guard', 'guardrail', 1, why);
         return { t: 'fail', reason: `${why}\nFinish the work in this round. Do not end your turn while something is still running.` };
@@ -424,7 +463,7 @@ export function createEngine(deps: EngineDeps) {
       if (!gates.length) { say(atTask(task), 'gates', 'gate', 1, 'No gates are set for this project, so there was nothing to run.'); return { t: 'pass' }; }
       let output = '';
       for (const g of gates) {
-        const r = await sh(g.cmd, env.wt, deps.gateTimeoutMs ?? 600_000, slot.ac.signal);
+        const r = await sh(g.cmd, env.wt, GATE_TIMEOUT, slot.ac.signal);
         if (slot.ac.signal.aborted) throw new Halt('aborted', 'aborted');
         output += `$ ${g.cmd}\n${r.output.trimEnd()}\n[exit ${r.code}]\n\n`;
         store.patch('steps', step.id, { output: tail(output, 200_000) });
@@ -440,7 +479,7 @@ export function createEngine(deps: EngineDeps) {
       const hits = scanDiff(d.text, store.disabledGuardrails());
       if (hits.length) {
         const lines = hits.map(h => `${h.guardrail === 'secrets' ? 'Secret scan' : 'Diff pattern'}: ${h.rule} in ${h.file}: ${h.line}`);
-        for (const g of new Set(hits.map(h => h.guardrail))) store.bump(g, true);
+        sentBack(id, [...new Set(hits.map(h => h.guardrail))], 'security');
         store.patch('steps', step.id, { guard: lines[0]! });
         for (const l of lines.slice(0, 5)) say(atTask(task), 'guard', 'guardrail', 1, l);
         return { t: 'fail', reason: `The deterministic scan of the diff found problems. Remove them.\n${list(lines)}` };
@@ -477,6 +516,13 @@ export function createEngine(deps: EngineDeps) {
       const { reply } = await ask('reviewer', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Designer notes', ctxOf(task.id).designer)}${diffPart(d)}\n\n## Your job\nReview the diff against the intent, the acceptance criteria, the decisions log and the review criteria. Only real defects are bugs. Then write the guide: why the change exists, then the files in reading order. Change nothing.` });
       await tidy(task, env);
       const group = (g: string) => reply.findings.filter(f => f.group === g).map(f => ({ text: f.text, file: f.file }));
+      // Signal vs noise: a criterion the review names is a hit, and one it no longer names a round later was fixed.
+      const project = P(task.projectId), before = ctxOf(task.id).criteriaHit;
+      const hit = [...new Set(reply.findings.flatMap(f => project.criteria[(f.criterion ?? 0) - 1]?.id ?? []))];
+      if (hit.length || before.length) {
+        store.patch('projects', project.id, { criteria: project.criteria.map(c => ({ ...c, hits: c.hits + (hit.includes(c.id) ? 1 : 0), fixed: c.fixed + (before.includes(c.id) && !hit.includes(c.id) ? 1 : 0) })) });
+        setCtx(task.id, { criteriaHit: hit });
+      }
       store.setArtifacts(task.id, {
         findings: [{ group: 'Bugs', items: group('bug') }, { group: 'Maintainability', items: group('maintainability') }, { group: 'Non-blocking', items: group('non_blocking') }],
         guide: reply.guide,
@@ -494,7 +540,7 @@ export function createEngine(deps: EngineDeps) {
       const leaks = scanDiff(d.text, store.disabledGuardrails()).filter(h => h.guardrail === 'secrets');
       if (leaks.length) {
         const why = `Secret scan: ${leaks[0]!.rule} in ${leaks[0]!.file}. Nothing was pushed.`;
-        store.bump('secrets', true);
+        sentBack(id, ['secrets'], 'shipper');
         store.patch('steps', step.id, { guard: why });
         say(at, 'guard', 'guardrail', 1, why);
         return { t: 'fail', reason: `${why}\n${list(leaks.map(h => `${h.rule} in ${h.file}: ${h.line}`))}` };
@@ -508,6 +554,7 @@ export function createEngine(deps: EngineDeps) {
         try {
           const { url } = await github.createRepo(slug(project.name), { private: true, cwd: env.repoDir });
           project = store.patch('projects', project.id, { repo: url });
+          await git.disablePush(env.repoDir);
           say(at, 'shipper', 'deploy', 1, `I created the private repository ${url}.`);
         } catch (e) { say(at, 'shipper', 'deploy', 1, `I could not create the GitHub repository: ${msg(e)}`); }
       }
@@ -535,7 +582,6 @@ export function createEngine(deps: EngineDeps) {
       const id = task.id;
       const shots = path.join(dataDir, 'shots', id.toLowerCase());
       const { reply } = await ask('qa', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Preview', T(id).preview ?? '')}\n\n## Your job\nCheck every acceptance criterion against the result, in the running app when there is a preview. Give evidence for each one: command output, a file and line, or a screenshot. Answer "unverified" when you could not check it. Save screenshots under ${shots}. You report only: change nothing.` });
-      await tidy(task, env);
       const criteria = task.criteria.map((c, i) => {
         const r = reply.criteria.find(x => x.text.trim() === c.text.trim()) ?? reply.criteria[i];
         return r ? { text: c.text, met: r.met === 'unverified' ? null : r.met, evidence: r.evidence } : c;
@@ -544,12 +590,15 @@ export function createEngine(deps: EngineDeps) {
       const saved: { label: string; url: string }[] = [];
       for (const file of reply.screenshots) {
         const src = path.resolve(env.wt, file);
-        if (!existsSync(src)) continue;
+        // The reply only names files. Pictures from the worktree or the shots folder are served, never any other file on the host.
+        if (!/\.(png|jpe?g|webp|gif)$/i.test(src) || !(inside(env.wt, src) || inside(shots, src)) || !existsSync(src)) continue;
         mkdirSync(shots, { recursive: true });
         if (path.dirname(src) !== shots) copyFileSync(src, path.join(shots, path.basename(src)));
         saved.push({ label: path.basename(src).replace(/\.\w+$/, ''), url: `/shots/${id.toLowerCase()}/${path.basename(src)}` });
       }
       if (saved.length) store.setArtifacts(id, { shots: saved });
+      // Only now: a screenshot saved inside the worktree must be copied before the worktree is cleaned.
+      await tidy(task, env);
       say(atTask(task), 'qa', 'verdict', 1, reply.headline);
       const unmet = criteria.filter(c => c.met === false);
       return unmet.length ? { t: 'fail', reason: `QA found ${unmet.length} acceptance ${unmet.length === 1 ? 'criterion' : 'criteria'} not met.\n${list(unmet.map(c => `${c.text}: ${c.evidence}`))}` } : { t: 'pass' };
@@ -585,8 +634,18 @@ export function createEngine(deps: EngineDeps) {
     return { res, dctx, previous };
   }
 
-  /** Deploys production from the base branch and checks health. A failed check puts the previous version back. */
-  async function release(task: Task | null, project: Project, repoDir: string, base: string): Promise<{ ok: boolean; reason: string }> {
+  /** The base branch's commit, and after a merge the one commit to revert: set only when the merge is the single new commit on top. */
+  const tip = (repoDir: string, base: string) => git.git(repoDir, ['rev-parse', base]).catch(() => '');
+  const mergeOn = async (repoDir: string, base: string, before: string) => {
+    const sha = await tip(repoDir, base);
+    return sha && sha !== before && await tip(repoDir, `${sha}^1`) === before ? sha : null;
+  };
+
+  /**
+   * Deploys production from the base branch and checks health. A failed check puts the previous version back
+   * and reverts `merge` on the base branch, so the branch matches what is live. `reverted` is that revert commit.
+   */
+  async function release(task: Task | null, project: Project, repoDir: string, base: string, merge: string | null): Promise<{ ok: boolean; reason: string; reverted?: string }> {
     if (project.deploy.provider === 'none') return { ok: true, reason: '' };
     const at: At = task ? atTask(task, 'shipper') : { projectId: project.id, taskId: null, round: null, stage: 'shipper' };
     const { res, dctx, previous } = await deploy(task, project, 'production', repoDir, base);
@@ -597,11 +656,19 @@ export function createEngine(deps: EngineDeps) {
       if (!h.ok) {
         let back: DeployResult;
         try { back = await deployer.provider(project.deploy.provider).rollback(dctx, { id: previous?.id ?? null, sha: previous?.sha ?? null }); } catch (e) { back = { ok: false, url: null, id: null, note: msg(e) }; }
-        store.bump('revert', true);
+        let reverted: string | undefined, undone = `The merge is still on ${base}: Bytery could not tell which commit to revert.`;
+        if (merge) {
+          try {
+            reverted = await git.revert(repoDir, base, merge);
+            undone = `I reverted the merge on ${base}.`;
+            if (await git.hasRemote(repoDir)) await git.push(repoDir, base);
+          } catch (e) { undone = reverted ? `I reverted the merge on ${base} in Bytery's clone, but pushing it failed: ${msg(e)}` : `The merge is still on ${base}: ${msg(e)}`; }
+        }
+        if (task) sentBack(task.id, ['revert'], 'ship'); else store.bump('revert');
         store.patch('projects', project.id, { health: back.ok ? 'ok' : 'failed' });
-        const why = `The production deploy failed its health check: ${url} answered ${h.status || 'nothing'}. ${back.ok ? 'The previous version is back.' : `The rollback failed too: ${back.note}`}`;
+        const why = `The production deploy failed its health check: ${url} answered ${h.status || 'nothing'}. ${back.ok ? 'The previous version is back.' : `The rollback failed too: ${back.note}`} ${undone}`;
         say(at, 'guard', 'guardrail', 1, why);
-        return { ok: false, reason: `${why}\n${res.note}` };
+        return { ok: false, reason: `${why}\n${res.note}`, reverted };
       }
     }
     store.patch('projects', project.id, { health: 'ok', url: project.url || res.url || '' });
@@ -609,28 +676,44 @@ export function createEngine(deps: EngineDeps) {
   }
 
   /** Merges the task into its base branch, then releases. */
-  async function ship(task: Task, env: Env): Promise<{ ok: boolean; reason: string }> {
+  const ship = (task: Task, env: Env) => locked(task.projectId, async (): Promise<{ ok: boolean; reason: string }> => {
     const ctx = ctxOf(task.id), project = P(task.projectId), at = atTask(task, 'shipper');
+    let merge: string | null = null;
+    shipping.add(task.id);
     try {
+      await git.syncBase(env.repoDir, ctx.base);
+      const before = await tip(env.repoDir, ctx.base);
       if (ctx.prNumber != null) {
         await github.mergePr({ cwd: env.wt, number: ctx.prNumber });
         await git.syncBase(env.repoDir, ctx.base);
         say(at, 'shipper', 'deploy', 1, `I merged the pull request into ${ctx.base}.`);
       } else {
+        // A failed release took this task's first merge out again. Git still counts those commits as merged, so the revert is undone first.
+        if (ctx.reverted) { await git.revert(env.repoDir, ctx.base, ctx.reverted); setCtx(task.id, { reverted: null }); }
+        const from = await tip(env.repoDir, ctx.base);
         await git.mergeLocal(env.repoDir, task.branch!, ctx.base);
         say(at, 'shipper', 'deploy', 1, `I merged ${task.branch} into ${ctx.base}.`);
-        if (await git.hasRemote(env.repoDir)) await git.git(env.repoDir, ['push', '-q', 'origin', ctx.base]).catch(e => say(at, 'shipper', 'deploy', 2, `The merge is in Bytery's clone, but pushing ${ctx.base} to the remote failed: ${msg(e)}`));
+        if (await git.hasRemote(env.repoDir)) await git.push(env.repoDir, ctx.base).catch(e => say(at, 'shipper', 'deploy', 2, `The merge is in Bytery's clone, but pushing ${ctx.base} to the remote failed: ${msg(e)}`));
+        merge = await mergeOn(env.repoDir, ctx.base, from);
       }
+      merge ??= await mergeOn(env.repoDir, ctx.base, before);
     } catch (e) {
       await git.git(env.repoDir, ['merge', '--abort']).catch(() => {});
+      shipping.delete(task.id);
       return { ok: false, reason: `The merge into ${ctx.base} failed. Bring the branch up to date with ${ctx.base} and resolve the conflicts.\n${msg(e)}` };
     }
-    return release(task, project, env.repoDir, ctx.base);
-  }
+    try {
+      const r = await release(task, project, env.repoDir, ctx.base, merge);
+      // A squash merge of a pull request leaves no merged history behind, so only a local merge needs its revert undone later.
+      if (r.reverted && ctx.prNumber == null) setCtx(task.id, { reverted: r.reverted });
+      if (r.ok) settle(task.id, 'ship');
+      return r;
+    } finally { shipping.delete(task.id); }
+  });
 
   async function scribe(task: Task, env: Env) {
     try {
-      const log = store.eventsOf(task.id).filter(e => e.lvl === 1).slice(-40).map(e => `${e.who}: ${e.text}`);
+      const log = store.eventsOf(task.id, 1).slice(-40).map(e => `${e.who}: ${e.text}`);
       const { reply } = await ask('scribe', task, { cwd: env.wt, cap: 10, prompt: `${brief(task)}${part('What happened', list(log))}\n\n## Your job\nWrite the decisions this task made that a later task must know. One sentence each. Leave out anything that is not a decision. An empty list is fine.` });
       await tidy(task, env);
       addSupport(task.id, 'scribe');
@@ -653,10 +736,12 @@ export function createEngine(deps: EngineDeps) {
     const id = task.id, project = P(task.projectId), preset = presetById(task.preset);
     const ships = !preset.readOnly && seq(preset).includes('shipper');
     await git.snapshot(env.wt, id).catch(() => {});
-    if (ships && task.risk === 'Low' && (project.autonomy === 'low-risk' || project.autonomy === 'full-auto') && !task.askShip) {
+    // full-auto ships anything, low-risk ships Low only, before-ship and each-stage always stop in Review.
+    const auto = project.autonomy === 'full-auto' || (project.autonomy === 'low-risk' && task.risk === 'Low');
+    if (ships && auto && !task.askShip) {
       const r = await ship(task, env);
       if (!r.ok) return loopBack(id, r.reason);
-      say(atTask(task, 'shipper'), 'shipper', 'handoff', 1, 'Low risk, so I shipped it without asking.');
+      say(atTask(task, 'shipper'), 'shipper', 'handoff', 1, task.risk === 'Low' ? 'Low risk, so I shipped it without asking.' : `Full auto is on, so I shipped this ${task.risk.toLowerCase()} risk change without asking.`);
       await scribe(T(id), env);
       await done(task, env);
       return false;
@@ -716,6 +801,13 @@ export function createEngine(deps: EngineDeps) {
     if (task.round === 0) {
       task = store.patch('tasks', id, { round: 1, at: line[0] ?? null });
       store.setArtifacts(id, { rounds: ['First pass'] });
+      if (task.preset === 'review') {
+        // "Review a PR": a pull request named in the intent (#123 or its URL) is fetched, so the review runs on its diff.
+        const number = Number(/(?:#|\/pull\/)(\d+)\b/.exec(task.intent)?.[1]);
+        const failed = !number ? 'The intent names no pull request (#123 or its URL)' : await git.checkoutPr(env.wt, number).then(() => '', e => `Pull request #${number} could not be fetched (${first(msg(e), 120)})`);
+        if (!failed) await refreshDiff(task, env);
+        say(atTask(task), 'system', 'system', 1, failed ? `${failed}, so this review covers the ${ctxOf(id).base} branch as it is.` : `I fetched pull request #${number}. The review runs on its diff against ${ctxOf(id).base}.`);
+      }
     }
     const snap = () => git.snapshot(env.wt, id).catch(() => {});
     for (;;) {
@@ -723,6 +815,8 @@ export function createEngine(deps: EngineDeps) {
       if (!task || task.state !== 'Running') return;
       if (task.paused) { await snap(); return; }
       slot.ac = new AbortController();
+      // A steer that landed between two stages applies to the one that starts now.
+      if (slot.why) slot.ac.abort();
       const ctx = ctxOf(id);
       const lead = preset.lead === 'explorer' && !ctx.leadDone;
       let out: Outcome | null = null, halt: Halt | null = null;
@@ -742,6 +836,7 @@ export function createEngine(deps: EngineDeps) {
         halt = e;
       }
       if (lead && (out || slot.why === 'skip')) setCtx(id, { leadDone: true });
+      if (!ctx.skip && !lead && out?.t === 'pass' && task.at) settle(id, task.at);
       const why = slot.why;
       slot.why = null;
       if (why || halt?.kind === 'aborted') {
@@ -791,16 +886,16 @@ export function createEngine(deps: EngineDeps) {
   /** Starts queued tasks: one per project, first by position, up to the concurrency cap. */
   function pump() {
     const tasks = store.all('tasks');
-    const running = tasks.filter(t => t.state === 'Running');
-    const busy = new Set(running.map(t => t.projectId));
-    let n = running.length;
-    for (const t of tasks.filter(t => t.state === 'Queued' && !t.paused && !t.snoozed).sort((a, b) => a.position - b.position)) {
-      if (n >= cap) break;
+    const busy = new Set(tasks.filter(t => t.state === 'Running').map(t => t.projectId));
+    // A task whose last run is still winding down waits for it: run() calls pump() again when it is gone.
+    for (const t of tasks.filter(t => t.state === 'Queued' && !t.paused && !t.snoozed && !active.has(t.id)).sort((a, b) => a.position - b.position)) {
+      if (active.size + held >= cap) break;
       if (busy.has(t.projectId)) continue;
-      busy.add(t.projectId); n++;
+      busy.add(t.projectId);
       store.patch('tasks', t.id, { state: 'Running', needs: null });
       spawn(run(t.id));
     }
+    for (const wake of waiting.splice(0)) wake();
   }
 
   // ---------------------------------------------------------------- planning
@@ -874,7 +969,7 @@ export function createEngine(deps: EngineDeps) {
     if (presetId === 'quick-fix') {
       tasks = [newTask(project, { title: first(intent, 100), intent, preset: presetId, risk: rateRisk(intent), labels: [], criteria: [{ text: first(intent, 200), met: null, evidence: '' }], state: landing(project), auto: o.auto })];
     } else {
-      try { tasks = await plan(project, intent, presetId, o); }
+      try { tasks = await withSlot(() => plan(project, intent, presetId, o)); }
       catch (e) { throw e instanceof Halt ? new UserError(e.kind === 'budget' ? 'The Planner ran out of turns.' : e.message, 502) : e; }
     }
     pump();
@@ -917,9 +1012,11 @@ export function createEngine(deps: EngineDeps) {
 
   async function deleteProject(id: string) {
     if (!store.get('projects', id)) throw new UserError('No such project.', 404);
-    for (const t of store.all('tasks').filter(t => t.projectId === id)) {
-      const slot = active.get(t.id);
-      if (slot) { slot.why = 'stop'; slot.ac.abort(); }
+    const tasks = store.all('tasks').filter(t => t.projectId === id);
+    for (const t of tasks) { const slot = active.get(t.id); if (slot) { slot.why = 'stop'; slot.ac.abort(); } }
+    // The runs must be gone before their rows and folders are, or they write into what was just deleted.
+    while (tasks.some(t => active.has(t.id) || shipping.has(t.id))) await new Promise(r => setTimeout(r, 20));
+    for (const t of tasks) {
       store.removeTask(t.id);
       rmSync(wtOf(t.id), { recursive: true, force: true });
     }
@@ -943,22 +1040,32 @@ export function createEngine(deps: EngineDeps) {
     await git.git(repoDir, ['worktree', 'add', '--detach', wt, staging]);
     try {
       for (const g of project.gates) {
-        const r = await sh(g.cmd, wt, deps.gateTimeoutMs ?? 600_000, new AbortController().signal);
+        const r = await sh(g.cmd, wt, GATE_TIMEOUT, new AbortController().signal);
         say(at, 'gates', 'gate', 1, `Promote: ${g.name} ${r.code === 0 ? 'passed' : `failed with exit code ${r.code}`}.`);
         if (r.code !== 0) throw new UserError(`The gate "${g.name}" failed on ${project.branchStaging}, so nothing was promoted.\n${tail(r.output, 2000)}`, 409);
       }
     } finally { await git.removeWorktree(repoDir, wt); }
-    try {
-      await git.git(repoDir, ['checkout', '-q', project.branchMain]);
-      await git.git(repoDir, ['merge', '-q', '--no-ff', '-m', `Promote ${project.branchStaging} to ${project.branchMain}`, staging]);
-    } catch (e) {
-      await git.git(repoDir, ['merge', '--abort']).catch(() => {});
-      throw new UserError(`Could not merge ${project.branchStaging} into ${project.branchMain}: ${msg(e)}`, 409);
-    }
-    if (await git.hasRemote(repoDir)) await git.git(repoDir, ['push', '-q', 'origin', project.branchMain]).catch(e => say(at, 'shipper', 'deploy', 2, `Pushing ${project.branchMain} failed: ${msg(e)}`));
-    say(at, 'shipper', 'deploy', 1, `I promoted ${project.branchStaging} to ${project.branchMain}.`);
-    const r = await release(null, project, repoDir, project.branchMain);
-    if (!r.ok) throw new UserError(r.reason, 502);
+    await locked(id, async () => {
+      const undo = `promote-reverted:${id}`, reverted = store.kv.get<string>(undo);
+      let merge: string | null;
+      try {
+        await git.syncBase(repoDir, project.branchMain);
+        // Same as in ship(): the revert of a failed promote is undone before staging is merged again.
+        if (reverted) { await git.revert(repoDir, project.branchMain, reverted); store.kv.del(undo); }
+        const before = await tip(repoDir, project.branchMain);
+        await git.git(repoDir, ['checkout', '-q', project.branchMain]);
+        await git.git(repoDir, ['merge', '-q', '--no-ff', '-m', `Promote ${project.branchStaging} to ${project.branchMain}`, staging]);
+        merge = await mergeOn(repoDir, project.branchMain, before);
+      } catch (e) {
+        await git.git(repoDir, ['merge', '--abort']).catch(() => {});
+        throw new UserError(`Could not merge ${project.branchStaging} into ${project.branchMain}: ${msg(e)}`, 409);
+      }
+      if (await git.hasRemote(repoDir)) await git.push(repoDir, project.branchMain).catch(e => say(at, 'shipper', 'deploy', 2, `Pushing ${project.branchMain} failed: ${msg(e)}`));
+      say(at, 'shipper', 'deploy', 1, `I promoted ${project.branchStaging} to ${project.branchMain}.`);
+      const r = await release(null, project, repoDir, project.branchMain, merge);
+      if (r.reverted) store.kv.set(undo, r.reverted);
+      if (!r.ok) throw new UserError(r.reason, 502);
+    });
   }
 
   // ---------------------------------------------------------------- steering
@@ -967,17 +1074,19 @@ export function createEngine(deps: EngineDeps) {
     const task = store.get('tasks', id);
     if (!task) throw new UserError('No such task.', 404);
     if (task.state === 'Inbox' || task.round === 0) throw new UserError('This task has not run yet.', 409);
+    if (shipping.has(id)) throw new UserError('This task is shipping. Wait for it to finish.', 409);
     const slot = active.get(id);
     if (who !== 'you') say(atTask(task), who, 'handoff', 1, note);
-    if (slot) { slot.why = 'sendback'; slot.note = note; slot.ac.abort(); return T(id); }
-    loopBack(id, note, true);
-    requeue(id);
+    if (slot && task.state === 'Running') { slot.why = 'sendback'; slot.note = note; slot.ac.abort(); return T(id); }
+    // Only the user starts a round past the round limit. Autopilot stops at it, with the usual question.
+    if (loopBack(id, note, who === 'you')) requeue(id);
     return T(id);
   }
 
   function steer(id: string, how: SteerAction): Task {
     const task = store.get('tasks', id);
     if (!task) throw new UserError('No such task.', 404);
+    if (shipping.has(id) && ['stop', 'skip', 'retry', 'sendback'].includes(how)) throw new UserError('This task is shipping. Wait for it to finish.', 409);
     const slot = active.get(id);
     const interrupt = (why: NonNullable<Slot['why']>) => { slot!.why = why; slot!.ac.abort(); };
     const label: Record<SteerAction, string> = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped', skip: 'Skipped this stage', retry: 'Retried this stage', sendback: 'Sent back to the Builder', budget: 'Raised the budget by 60 turns', askship: task.askShip ? 'Shipping no longer waits for you' : 'Will ask before shipping' };
@@ -1020,8 +1129,14 @@ export function createEngine(deps: EngineDeps) {
     const task = store.get('tasks', id);
     if (!task) throw new UserError('No such task.', 404);
     if (p.state && p.state !== task.state) {
-      if (active.has(id) || task.state === 'Running') throw new UserError('Stop the task before you move it.', 409);
+      if (active.has(id) || shipping.has(id) || task.state === 'Running') throw new UserError('Stop the task before you move it.', 409);
       if (p.state === 'Running') throw new UserError('Move the task to Queued. The queue starts it.');
+    }
+    if (p.snoozed) {
+      // Stored as an ISO time. A label that is not a time ("until tomorrow") means tomorrow at 08:00.
+      const at = new Date(p.snoozed);
+      if (Number.isNaN(at.getTime())) { at.setTime(Date.now() + DAY); at.setHours(8, 0, 0, 0); }
+      p = { ...p, snoozed: at.toISOString() };
     }
     const next = store.patch('tasks', id, p);
     pump();
@@ -1035,9 +1150,20 @@ export function createEngine(deps: EngineDeps) {
   }
 
   return {
-    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, moveTask, detail, pump, repoOf, wtOf,
+    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, moveTask, detail, pump, repoOf, wtOf, withSlot,
     /** Free-form model call for the chat sidebar. */
     runAgent,
+    /** Called once a day by the automations loop. Level 3 detail and run folders are kept for 30 days after the work is over. */
+    housekeep(now = Date.now()): number {
+      const cutoff = now - 30 * DAY, runs = path.join(dataDir, 'runs');
+      const live = new Set(store.all('tasks').filter(t => t.state !== 'Done').map(t => t.id.toLowerCase()));
+      for (const name of existsSync(runs) ? readdirSync(runs) : []) {
+        // runs/chat and runs/plan-<project> hold one folder per call, the rest are one folder per task.
+        const dirs = name === 'chat' || name.startsWith('plan-') ? readdirSync(path.join(runs, name)).map(n => path.join(runs, name, n)) : live.has(name) ? [] : [path.join(runs, name)];
+        for (const dir of dirs) if (statSync(dir).mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
+      }
+      return store.pruneDetail(cutoff);
+    },
     onApproved(f: (task: Task) => void) { approvedHooks.push(f); },
     /** On server start: whatever was Running goes on from its last snapshot, at the stage it was on. */
     recover() {
@@ -1049,6 +1175,7 @@ export function createEngine(deps: EngineDeps) {
     /** Stops every run. Used on shutdown; the tasks stay Running in the store and recover() picks them up. */
     async shutdown() {
       stopping = true;
+      for (const wake of waiting.splice(0)) wake();
       for (const slot of active.values()) { slot.why = 'shutdown'; slot.ac.abort(); }
       while (jobs.size) await Promise.allSettled([...jobs]);
     },

@@ -1,10 +1,10 @@
-/** What one stage did in one round: its lines at the chosen level, plus diff, output, review, guide, preview and scorecard. */
-import { useMemo, useRef } from 'react';
-import type { ByteryEvent, Project, StageId, Step, Task, TaskDetail } from '../core.ts';
+/** What one agent did on a task: a stage's lines for one round, or a support agent's lines for the whole task, plus diff, output, review, guide, preview and scorecard. */
+import { memo, useMemo, useRef } from 'react';
+import type { AgentId, ByteryEvent, Project, Step, Task, TaskDetail } from '../core.ts';
 import { set, useStore } from '../store.ts';
-import { VERB, asUrl, cx, fmtSecs, roleOf, statusOf } from '../lib.ts';
+import { VERB, asUrl, count, cx, fmtSecs, isSupport, rendered, roleOf, statusOf } from '../lib.ts';
 import { useFresh, useSlider, useWindow } from './hooks.ts';
-import { Avatar, Icon, StatusChip, useAgents } from './ui.tsx';
+import { Avatar, Btn, Icon, Skeleton, StatusChip, arrows, useAgents } from './ui.tsx';
 
 export type Tab = 'lines' | 'diff' | 'output' | 'review' | 'guide' | 'preview' | 'score';
 
@@ -20,18 +20,31 @@ function Diff({ text }: { text: string }) {
         if (l.startsWith('@@')) return l.length > 2 ? <div className="hunk" key={k}>{l}</div> : null;
         return <div key={k} className={l[0] === '+' ? 'p' : l[0] === '-' ? 'm' : undefined}>{l[0] === '+' || l[0] === '-' ? `${l[0]} ${l.slice(1)}` : `  ${l.slice(1)}`}{l.length < 2 ? ' ' : ''}</div>;
       })}
-      {hidden > 0 && <p className="more-hint"><button type="button" onClick={more}>Show 600 more lines</button> ({hidden} hidden)</p>}
+      {hidden > 0 && <p className="more-hint"><button type="button" onClick={more}>Show {count(Math.min(600, hidden), 'more line')}</button> ({hidden} hidden)</p>}
     </div>
   );
 }
 
-export function Inspector({ task, project, detail, steps, events, round, sel, want, setWant }: { want: Tab; setWant: (t: Tab) => void; task: Task; project: Project | undefined; detail: TaskDetail | undefined; steps: Step[]; events: ByteryEvent[]; round: number; sel: StageId }) {
-  const ag = useAgents(), a = ag[sel];
-  const verbosity = useStore(s => s.verbosity);
-  const step = steps.find(s => s.round === round && s.stage === sel);
-  const st = statusOf(task, steps, round, sel);
+interface Props {
+  task: Task; project: Project | undefined; detail: TaskDetail | undefined; steps: Step[]; events: ByteryEvent[]; round: number;
+  /** A line stage, or a support agent. */
+  sel: AgentId;
+  want: Tab; setWant: (t: Tab) => void;
+  /** True until the task's stored transcript has arrived. */
+  loading: boolean;
+}
 
-  const mine = useMemo(() => events.filter(e => e.round === round && e.stage === sel), [events, round, sel]);
+export const Inspector = memo(function Inspector({ task, project, detail, steps, events, round, sel, want, setWant, loading }: Props) {
+  rendered('Inspector');
+  const ag = useAgents(), a = ag[sel], name = a?.name ?? sel;
+  const verbosity = useStore(s => s.verbosity);
+  const support = isSupport(sel), worked = sel === 'chief' || (task.support as string[]).includes(sel);
+  const stage = support ? undefined : sel as Step['stage'];
+  const step = stage && steps.find(s => s.round === round && s.stage === stage);
+  const st = stage ? statusOf(task, steps, round, stage) : null;
+
+  // A stage shows its own round. A support agent shows everything it wrote on the task, and is left out of the stage it helped.
+  const mine = useMemo(() => events.filter(e => support ? e.who === sel : e.round === round && e.stage === sel && !isSupport(e.who)), [events, round, sel, support]);
   const level = useMemo(() => mine.filter(e => e.lvl <= verbosity), [mine, verbosity]);
   const { shown, hidden: earlier, more } = useWindow(level, 'end');
   const hiddenByLevel = mine.length - level.length;
@@ -41,37 +54,44 @@ export function Inspector({ task, project, detail, steps, events, round, sel, wa
   if (sel === 'builder' && detail?.diff) tabs.push(['diff', 'Diff']);
   if (step?.output) tabs.push(['output', 'Output']);
   if (sel === 'reviewer' && detail?.findings) tabs.push(['review', 'Review']);
-  if (detail?.guide) tabs.push(['guide', 'Guide']);
-  if (task.preview) tabs.push(['preview', 'Preview']);
-  tabs.push(['score', 'Scorecard']);
+  if (!support) {
+    if (detail?.guide) tabs.push(['guide', 'Guide']);
+    if (task.preview) tabs.push(['preview', 'Preview']);
+    tabs.push(['score', 'Scorecard']);
+  }
   const tab = tabs.some(([k]) => k === want) ? want : 'lines';
   const tabsRef = useRef<HTMLDivElement>(null);
   useSlider(tabsRef, tab + tabs.length + verbosity);
 
   const qa = ag.qa?.name ?? 'QA';
+  const nothing = loading ? '' : support ? (worked ? `${name} has written nothing on this task yet.` : `${name} was not needed on this task.`)
+    : st === 'running' ? 'Working on it.' : st === 'skip' ? `${name} is not part of this preset.` : st === 'prev' ? `${name} finished in round 1. Nothing to redo.` : hiddenByLevel ? 'Nothing at this level.' : `Nothing yet. ${name} has not started.`;
   return (
-    <section className="panel" aria-label="Inspector">
+    <section className="panel" aria-label={`Inspector: ${name}`}>
       <div className="insp-head">
-        <Avatar id={sel} size={28} /><span className="who">{a?.name ?? sel}</span><span className="muted">{roleOf(a, sel)}</span><span className="sp" />
-        {step && (st === 'pass' || st === 'fail') && <span className="mono faint">{step.turns ? `${step.turns} turns, ` : ''}{fmtSecs(step.secs)}</span>}
-        <StatusChip st={st} />
+        <Avatar id={sel} size={28} /><span className="who">{name}</span><span className="muted">{roleOf(a, sel)}</span><span className="sp" />
+        {step && (st === 'pass' || st === 'fail') && <span className="mono faint">{step.turns ? `${count(step.turns, 'turn')}, ` : ''}{fmtSecs(step.secs)}</span>}
+        {sel === 'chief' && <Btn icon="chat" onClick={() => set({ chat: true })}>Open the chat</Btn>}
+        {st ? <StatusChip st={st} /> : <span className={cx('chip', worked && 'ok')}>{worked ? 'Worked on this task' : 'Not needed'}</span>}
       </div>
-      <div className="itabs" role="tablist" ref={tabsRef}>
-        {tabs.map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => setWant(k)}>{l}</button>)}
+      <div className="itabs" role="tablist" aria-label="What to show" ref={tabsRef} onKeyDown={e => arrows(e, '[role=tab]')}>
+        {tabs.map(([k, l]) => <button type="button" role="tab" id={`tab-${k}`} key={k} aria-selected={tab === k} aria-controls="insp-pane" tabIndex={tab === k ? 0 : -1} onClick={() => setWant(k)}>{l}</button>)}
       </div>
-      <div className="tabpane" key={tab} role="tabpanel">
+      <div className="tabpane" key={tab + sel} role="tabpanel" id="insp-pane" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === 'lines' && <>
-          {earlier > 0 && <p className="more-hint top"><button type="button" onClick={more}>Show 300 earlier lines</button> ({earlier} hidden)</p>}
-          <ul className="lines">
-            {step?.guard && !shown.some(e => e.kind === 'guardrail') && <li className="guard"><Icon n="shield" /><span>{step.guard}</span></li>}
-            {shown.map(e => (
-              <li key={e.id} className={cx(e.kind === 'guardrail' ? 'guard' : `l${e.lvl}`, fresh(String(e.id)) && 'enter')}>
-                {e.kind === 'guardrail' ? <Icon n="shield" /> : e.tool ? <span className="tool">{e.tool}</span> : null}<span>{e.text}</span>
-              </li>
-            ))}
-            {!shown.length && !step?.guard && <li className="l2">{st === 'running' ? 'Working on it.' : st === 'skip' ? `${a?.name ?? sel} is not part of this preset.` : st === 'prev' ? `${a?.name ?? sel} finished in round 1. Nothing to redo.` : hiddenByLevel ? 'Nothing at this level.' : `Nothing yet. ${a?.name ?? sel} has not started.`}</li>}
-          </ul>
-          {hiddenByLevel > 0 && verbosity < 3 && <p className="more-hint">{hiddenByLevel} more {hiddenByLevel === 1 ? 'line' : 'lines'} hidden at this level. <button type="button" onClick={() => set({ verbosity: (verbosity + 1) as 2 | 3 })}>Show {VERB[verbosity + 1]!.toLowerCase()}</button></p>}
+          {earlier > 0 && <p className="more-hint top"><button type="button" onClick={more}>Show {count(Math.min(300, earlier), 'earlier line')}</button> ({earlier} hidden)</p>}
+          {loading && !shown.length ? <Skeleton label="Loading the transcript" /> : (
+            <ul className="lines">
+              {step?.guard && !shown.some(e => e.kind === 'guardrail') && <li className="guard"><Icon n="shield" /><span>{step.guard}</span></li>}
+              {shown.map(e => (
+                <li key={e.id} className={cx(e.kind === 'guardrail' ? 'guard' : `l${e.lvl}`, fresh(String(e.id)) && 'enter')}>
+                  {e.kind === 'guardrail' ? <Icon n="shield" /> : e.tool ? <span className="tool">{e.tool}</span> : support && e.round ? <span className="tool">v{e.round}</span> : null}<span>{e.text}</span>
+                </li>
+              ))}
+              {!shown.length && !step?.guard && <li className="l2">{nothing}</li>}
+            </ul>
+          )}
+          {hiddenByLevel > 0 && verbosity < 3 && <p className="more-hint">{count(hiddenByLevel, 'more line')} hidden at this level. <button type="button" onClick={() => set({ verbosity: (verbosity + 1) as 2 | 3 })}>Show {VERB[verbosity + 1]!.toLowerCase()}</button></p>}
         </>}
         {tab === 'diff' && detail?.diff && <Diff text={detail.diff} />}
         {tab === 'output' && <pre className="code">{step?.output}</pre>}
@@ -83,7 +103,7 @@ export function Inspector({ task, project, detail, steps, events, round, sel, wa
                 {g.items.length ? <ul>{g.items.map((f, k) => <li key={k}><span>{f.text}</span><span className="mono faint">{f.file}</span></li>)}</ul> : <p className="faint">None found.</p>}
               </div>
             ))}
-            <p className="more-hint flush">Checked against the intent, the {task.criteria.length} acceptance criteria, {project?.criteria.length ?? 0} review criteria and the decisions log.</p>
+            <p className="more-hint flush">Checked against the intent, {count(task.criteria.length, 'acceptance criterion', 'acceptance criteria')}, {count(project?.criteria.length ?? 0, 'review criterion', 'review criteria')} and the decisions log.</p>
           </div>
         )}
         {tab === 'guide' && detail?.guide && (
@@ -115,4 +135,4 @@ export function Inspector({ task, project, detail, steps, events, round, sel, wa
       </div>
     </section>
   );
-}
+});

@@ -9,11 +9,12 @@ import Fastify from 'fastify';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 import { COLUMNS, PRESETS } from '@bytery/core';
-import type { Snapshot } from '@bytery/core';
+import type { DeployProvider, ServerMessage, Snapshot } from '@bytery/core';
 import { runEvals } from '@bytery/evals';
 import type { RunEvalsOpts } from '@bytery/evals';
 import { createChat } from './chat.ts';
 import { UserError } from './engine.ts';
+import { checkRepo } from './git.ts';
 import type { Engine } from './engine.ts';
 import type { Secrets } from './ports.ts';
 import { buildRecording } from './recording.ts';
@@ -30,18 +31,24 @@ export interface AppDeps {
   meta: Snapshot['meta'];
   /** Server mode: every /api and /ws request needs the session cookie. */
   password?: string;
+  /** The address the server listens on. Local mode on a loopback address only answers to loopback host names. */
+  host?: string;
   /** Built web app to serve, when the folder exists. */
   webDist?: string;
   makeRig?: RunEvalsOpts['makeRig'];
 }
 
-const PROVIDERS = ['vercel', 'ssh', 'aws', 'actions', 'netlify', 'cloudflare', 'fly', 'render', 'railway', 'none'] as const;
+const PROVIDERS = Object.keys(PROVIDER_INFO) as [DeployProvider, ...DeployProvider[]];
+// A branch name goes to git as an argument, so it may not look like an option.
+const branch = z.string().regex(/^[\w./][\w./-]*$/, 'Not a branch name');
+const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[?::1\]?)(:\d+)?$/;
 const presetId = z.string().refine(id => PRESETS.some(p => p.id === id), 'Unknown preset');
 const trigger = z.object({ type: z.enum(['schedule', 'event']), spec: z.string().min(1) });
 const S = {
   project: z.object({ name: z.string().trim().min(1).max(80), desc: z.string().optional(), repo: z.string().optional(), intent: z.string().optional(), deployProvider: z.enum(PROVIDERS).optional() }),
   projectPatch: z.object({
-    name: z.string().trim().min(1).max(80), desc: z.string(), repo: z.string(), stack: z.string(), branchMain: z.string().min(1), branchStaging: z.string().min(1).nullable(),
+    name: z.string().trim().min(1).max(80), desc: z.string(), repo: z.string(), stack: z.string(), branchMain: branch, branchStaging: branch.nullable(),
     gates: z.array(z.object({ name: z.string().min(1), cmd: z.string().min(1) })),
     budgets: z.object({ turns: z.number().int().min(1).max(5000), rounds: z.number().int().min(0).max(20) }),
     autonomy: z.enum(['each-stage', 'before-ship', 'low-risk', 'full-auto']),
@@ -68,7 +75,8 @@ const S = {
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { store, engine, secrets, dataDir, meta } = deps;
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  // Behind a reverse proxy on the same machine, the caller's address is in X-Forwarded-For.
+  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, trustProxy: 'loopback' });
   const chat = createChat({ store, engine, dataDir });
   const id = (req: FastifyRequest) => (req.params as { id: string }).id;
   const need = <T>(row: T | null, what: string): T => { if (!row) throw new UserError(`No such ${what}.`, 404); return row; };
@@ -98,17 +106,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const [exp, mac] = (/(?:^|;\s*)bytery=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '').split('.');
     return !!exp && !!mac && same(mac, sign(exp)) && Number(exp) > Date.now();
   };
-  if (deps.password) {
-    app.addHook('onRequest', async (req, reply) => {
-      const url = req.url.split('?')[0]!;
-      const guarded = url.startsWith('/api/') || url === '/ws' || url.startsWith('/shots/');
-      if (guarded && url !== '/api/login' && url !== '/api/health' && !loggedIn(req)) return reply.code(401).send({ error: 'Log in first.' });
-    });
-  }
+  app.addHook('onRequest', async (req, reply) => {
+    // The matched route, not the raw URL: "/%61pi/state" is routed to /api/state and must be guarded like it.
+    const route = req.routeOptions.url ?? '';
+    if (!route.startsWith('/api/') && route !== '/ws' && !route.startsWith('/shots/')) return;
+    if (deps.password) {
+      if (route !== '/api/login' && route !== '/api/health' && !loggedIn(req)) return reply.code(401).send({ error: 'Log in first.' });
+      return;
+    }
+    // Local mode has no login, so a page from another site must not reach it through the browser:
+    // the Host must be this machine (stops DNS rebinding) and an Origin, when sent, must be the app itself.
+    const host = req.headers.host ?? '', origin = req.headers.origin;
+    const foreign = origin && origin !== `http://${host}` && origin !== `https://${host}` && !DEV_ORIGINS.includes(origin);
+    if (foreign || (LOOPBACK.test(deps.host ?? '127.0.0.1') && !LOOPBACK.test(host))) return reply.code(403).send({ error: 'This request did not come from the Bytery app.' });
+  });
+  // Five wrong passwords per minute per address.
+  const fails = new Map<string, { n: number; until: number }>();
   app.post('/api/login', async (req, reply) => {
     const { password } = S.login.parse(req.body);
     if (!deps.password) return { ok: true };
-    if (!same(password, deps.password)) return reply.code(401).send({ error: 'Wrong password.' });
+    const now = Date.now(), f = fails.get(req.ip);
+    if (f && f.until > now && f.n >= 5) return reply.code(429).send({ error: 'Too many wrong passwords. Wait a minute and try again.' });
+    if (!same(password, deps.password)) {
+      if (fails.size > 1000) for (const [ip, v] of fails) if (v.until <= now) fails.delete(ip);
+      fails.set(req.ip, f && f.until > now ? { n: f.n + 1, until: f.until } : { n: 1, until: now + 60_000 });
+      return reply.code(401).send({ error: 'Wrong password.' });
+    }
+    fails.delete(req.ip);
     const exp = String(Date.now() + 30 * 86_400_000);
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     reply.header('set-cookie', `bytery=${exp}.${sign(exp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${secure}`);
@@ -126,14 +150,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------------------------------------------------------------- projects
 
+  /** Secrets take a provider's secret fields, deploy.config its other fields (plus healthUrl, which every provider honours). Nothing else is stored. */
+  function onlyFields(provider: DeployProvider, values: Record<string, string>, secret: boolean) {
+    const ok = [...DEPLOY_PROVIDERS.find(p => p.id === provider)!.fields.filter(f => f.secret === secret).map(f => f.key), ...(secret ? [] : ['healthUrl'])];
+    const bad = Object.keys(values).find(k => !ok.includes(k));
+    if (bad) throw new UserError(`${PROVIDER_INFO[provider].name} has no ${secret ? 'secret' : 'setting'} called "${bad}". It takes: ${ok.join(', ') || 'none'}.`);
+  }
+
   app.post('/api/projects', async req => engine.createProject(S.project.parse(req.body)));
   app.patch('/api/projects/:id', async req => {
     const cur = need(store.get('projects', id(req)), 'project');
     const { deploy, criteria, ...rest } = S.projectPatch.parse(req.body);
+    if (rest.repo) try { checkRepo(rest.repo); } catch (e) { throw new UserError((e as Error).message); }
     const next = { ...cur, ...rest };
     if (criteria) next.criteria = criteria.map(c => ({ ...c, id: c.id ?? uid('rc') }));
     if (deploy) {
       const provider = deploy.provider ?? cur.deploy.provider;
+      if (deploy.config) onlyFields(provider, deploy.config, false);
       // `connected` is the server's to say: it is true only when credentials are stored.
       next.deploy = { provider, config: deploy.config ?? cur.deploy.config, connected: secrets.has(cur.id, provider) };
     }
@@ -143,6 +176,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.put('/api/projects/:id/secrets', async req => {
     const p = need(store.get('projects', id(req)), 'project');
     const { provider, values } = S.secrets.parse(req.body);
+    onlyFields(provider, values, true);
     secrets.save(p.id, provider, values);
     store.put('projects', { ...p, deploy: { ...p.deploy, provider, connected: true } });
     return { ok: true };
@@ -200,8 +234,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const picked = (cid: string) => !only?.length || only.includes(cid);
     const state = store.setEvals({ ...cur, running: true, progress: 0, cases: cur.cases.map(c => (picked(c.id) ? { ...c, prev: c.now ?? c.prev, now: null, note: '' } : c)) });
     const finish = () => store.setEvals({ ...store.evals(), running: false, progress: 1, lastTs: Date.now() });
+    // A case that drives the model takes one slot of the concurrency cap, like a task run.
+    const makeRig = deps.makeRig && ((kind: 'claude' | 'fake') => { const rig = deps.makeRig!(kind); return kind === 'claude' ? (o: Parameters<typeof rig>[0]) => engine.withSlot(() => rig(o)) : rig; });
     void runEvals({
-      only, runner: meta.runner, makeRig: deps.makeRig,
+      only, runner: meta.runner, makeRig,
       onProgress: p => {
         const s = store.evals();
         store.setEvals({ ...s, progress: p.done / p.total, cases: s.cases.map(c => (c.id === p.id ? { ...c, now: p.result.status === 'skip' ? null : p.result.status, turns: p.result.turns, note: p.result.note } : c)) });
@@ -213,19 +249,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------------------------------------------------------------- websocket and files
 
+  // One subscription for all browsers: each message is serialized once, then sent to every socket.
+  const sockets = new Set<{ readyState: number; bufferedAmount: number; send(text: string): void; terminate(): void }>();
+  const off = store.subscribe((m: ServerMessage) => {
+    if (!sockets.size) return;
+    const text = JSON.stringify(m);
+    for (const s of sockets) {
+      // A browser that stopped reading is dropped instead of buffered without end. It reconnects and gets a fresh snapshot.
+      if (s.bufferedAmount > 16 * 1024 * 1024) s.terminate();
+      else if (s.readyState === 1) s.send(text);
+    }
+  });
   await app.register(fastifyWebsocket);
   await app.register(async scope => {
     scope.get('/ws', { websocket: true }, socket => {
       socket.send(JSON.stringify({ t: 'snapshot', s: store.snapshot(meta) }));
-      const off = store.subscribe(m => { if (socket.readyState === 1) socket.send(JSON.stringify(m)); });
-      socket.on('close', off);
-      socket.on('error', off);
+      sockets.add(socket);
+      const drop = () => { sockets.delete(socket); };
+      socket.on('close', drop);
+      socket.on('error', drop);
     });
   });
+  app.addHook('onClose', async () => off());
 
   const shots = path.join(dataDir, 'shots');
   mkdirSync(shots, { recursive: true });
-  await app.register(fastifyStatic, { root: shots, prefix: '/shots/', decorateReply: false });
+  // Screenshots are files an agent wrote. They are shown as pictures and never run as a page.
+  await app.register(fastifyStatic, { root: shots, prefix: '/shots/', decorateReply: false, setHeaders: res => { res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'"); res.setHeader('X-Content-Type-Options', 'nosniff'); } });
   const web = deps.webDist && existsSync(path.join(deps.webDist, 'index.html')) ? deps.webDist : null;
   if (web) await app.register(fastifyStatic, { root: web, prefix: '/', wildcard: false });
   app.setNotFoundHandler((req, reply) => {

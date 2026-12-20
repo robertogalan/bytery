@@ -26,8 +26,9 @@ export function memSecrets(): Secrets {
   };
 }
 
+type PrState = Awaited<ReturnType<GitHub['prState']>>;
 export function fakeGitHub(o: { available?: boolean; checks?: 'pass' | 'fail' | 'pending' | 'none'; issues?: { number: number; title: string; body: string }[] } = {}) {
-  const state = { prs: [] as { branch: string; base: string; title: string; body: string }[], merged: [] as number[], repos: [] as string[], issues: o.issues ?? [], checks: o.checks ?? 'pass' as 'pass' | 'fail' | 'pending' | 'none' };
+  const state = { prs: [] as { branch: string; base: string; title: string; body: string }[], merged: [] as number[], repos: [] as string[], issues: o.issues ?? [], checks: o.checks ?? 'pass' as 'pass' | 'fail' | 'pending' | 'none', pr: { mergeable: 'clean', reviewComments: [] } as PrState };
   const gh: GitHub = {
     available: async () => o.available ?? false,
     createRepo: async name => { state.repos.push(name); return { url: `https://github.com/fake/${name}` }; },
@@ -39,6 +40,7 @@ export function fakeGitHub(o: { available?: boolean; checks?: 'pass' | 'fail' | 
     },
     mergePr: async p => { state.merged.push(p.number); },
     prChecks: async () => state.checks,
+    prState: async () => state.pr,
     waitForWorkflow: async () => ({ ok: true, url: null }),
     listIssues: async () => state.issues,
   };

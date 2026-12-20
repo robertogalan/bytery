@@ -103,3 +103,51 @@ describe('git', () => {
     expect(['/tmp/x', './x', ''].map(git.isRemoteUrl)).toEqual([false, false, false]);
   });
 });
+
+describe('git safety', () => {
+  it('refuses repo addresses that git would read as an option or run as a command', async () => {
+    for (const repo of ['--upload-pack=touch /tmp/pwned', '-u', 'ext::sh -c "touch /tmp/pwned"', ' ext::x', 'fd::17']) {
+      expect(() => git.checkRepo(repo), repo).toThrow('not allowed');
+      await expect(git.ensureRepo(path.join(tmp, 'repos', 'evil'), repo, 'main')).rejects.toThrow('not allowed');
+    }
+    for (const repo of ['', origin, 'https://github.com/a/b.git', 'git@github.com:a/b.git', 'file:///srv/x', './relative']) expect(() => git.checkRepo(repo), repo).not.toThrow();
+    expect(existsSync(path.join(tmp, 'repos', 'evil'))).toBe(false);
+  });
+
+  it('disables the push address of every clone, so only the ship path can push', async () => {
+    const dir = path.join(tmp, 'repos', 'q');
+    await git.ensureRepo(dir, origin, 'main');
+    expect(await git.git(dir, ['remote', 'get-url', '--push', 'origin'])).toBe('DISABLED');
+    // What a script written by an agent would run.
+    await expect(git.git(dir, ['push', 'origin', 'HEAD:refs/heads/sneaky'])).rejects.toThrow(/DISABLED/);
+    await expect(git.git(dir, ['push'])).rejects.toThrow();
+    expect(await git.git(origin, ['branch', '--list', 'sneaky'])).toBe('');
+    // A clone made before this rule gets it on the next use.
+    await git.git(dir, ['remote', 'set-url', '--push', 'origin', origin]);
+    await git.ensureRepo(dir, origin, 'main');
+    expect(await git.git(dir, ['remote', 'get-url', '--push', 'origin'])).toBe('DISABLED');
+    await git.git(dir, ['checkout', '-q', '-b', 'shipped']);
+    await git.push(dir, 'shipped');
+    expect(await git.git(origin, ['branch', '--list', 'shipped'])).toContain('shipped');
+    expect(await git.git(dir, ['rev-parse', 'origin/shipped'])).toBe(await git.head(dir));
+  });
+
+  it('reverts a plain commit and a merge commit with a new commit', async () => {
+    const dir = path.join(tmp, 'repos', 'r');
+    await git.ensureRepo(dir, '', 'main');
+    writeFileSync(path.join(dir, 'one.txt'), '1\n');
+    const one = (await git.commitAll(dir, 'One'))!;
+    await git.git(dir, ['checkout', '-q', '-b', 'side']);
+    writeFileSync(path.join(dir, 'two.txt'), '2\n');
+    await git.commitAll(dir, 'Two');
+    await git.mergeLocal(dir, 'side', 'main');
+    const undo = await git.revert(dir, 'main', await git.head(dir));
+    expect(existsSync(path.join(dir, 'two.txt'))).toBe(false);
+    // Reverting the revert brings the merged work back.
+    await git.revert(dir, 'main', undo);
+    expect(existsSync(path.join(dir, 'two.txt'))).toBe(true);
+    await git.revert(dir, 'main', one);
+    expect(existsSync(path.join(dir, 'one.txt'))).toBe(false);
+    await expect(git.revert(dir, 'main', 'nope')).rejects.toThrow();
+  });
+});

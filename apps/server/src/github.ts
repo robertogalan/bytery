@@ -106,6 +106,16 @@ export function createGitHub(exec: Exec = run, opts: GitHubOpts = {}): GitHub {
       return 'pass';
     },
 
+    async prState(o) {
+      const { mergeable } = JSON.parse(await gh(['pr', 'view', String(o.number), '--json', 'mergeable'], o.cwd)) as { mergeable: string };
+      // gh fills in {owner} and {repo} from the checkout. The jq filter prints one comment per line, whatever the number of pages.
+      const lines = await gh(['api', '--paginate', `repos/{owner}/{repo}/pulls/${o.number}/comments`, '--jq', '.[] | {id, body, path}'], o.cwd);
+      return {
+        mergeable: mergeable === 'MERGEABLE' ? 'clean' : mergeable === 'CONFLICTING' ? 'conflict' : 'unknown',
+        reviewComments: lines.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { id: number; body: string | null; path: string | null }).map((c) => ({ id: c.id, body: c.body ?? '', path: c.path ?? '' })),
+      };
+    },
+
     async waitForWorkflow(o) {
       const deadline = now() + o.timeoutMs;
       let url: string | null = null;

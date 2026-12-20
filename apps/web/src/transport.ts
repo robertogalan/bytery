@@ -15,7 +15,7 @@ export interface Transport {
 }
 
 /* ---------- live ---------- */
-export const liveTransport: Transport = (() => {
+function liveTransport(): Transport {
   let ws: WebSocket | null = null, tries = 0, onMsg: (m: ServerMessage) => void = () => {}, onStat: (c: Conn) => void = () => {};
   function open() {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -44,7 +44,7 @@ export const liveTransport: Transport = (() => {
       return data as T;
     },
   };
-})();
+}
 
 /* ---------- demo ---------- */
 interface Recording {
@@ -53,6 +53,8 @@ interface Recording {
   snapshot: Snapshot;
   messages: { at: number; m: ServerMessage }[];
   details: Record<string, TaskDetail>;
+  /** What GET /api/providers answered when the recording was made. */
+  providers?: unknown[];
 }
 
 const TS_KEYS = new Set(['ts', 'createdAt', 'updatedAt', 'lastTs', 'startedAt']);
@@ -76,7 +78,7 @@ function chiefReply(q: string, snap: Snapshot): string {
   return 'Noted. I passed that to the agent holding the task. This is a recording, so nothing actually runs.';
 }
 
-export const demoTransport: Transport = (() => {
+function demoTransport(): Transport {
   let rec: Recording, snap: Snapshot, details: Record<string, TaskDetail>;
   let emit: (m: ServerMessage) => void = () => {};
   let extra: ByteryEvent[] = [], pos = 0, next = 0, paused = false, last = 0, eid = 1e6, uid = 0;
@@ -151,6 +153,7 @@ export const demoTransport: Transport = (() => {
     switch (key) {
       case 'GET health': return { ok: true, version: snap.meta.version };
       case 'GET state': return snap;
+      case 'GET providers': return rec.providers ?? [];
       case 'GET tasks/:id': return detail(rid!);
       case 'GET recording/:id': return rec;
       case 'POST login': return { ok: true };
@@ -293,7 +296,8 @@ export const demoTransport: Transport = (() => {
     },
     replay() { reset(); emit({ t: 'snapshot', s: snap }); },
   };
-})();
+}
 
+/** A build-time constant, so the live bundle drops the demo transport and the demo bundle drops the live one. */
 export const isDemo = import.meta.env.MODE === 'demo';
-export const transport: Transport = isDemo ? demoTransport : liveTransport;
+export const transport: Transport = isDemo ? demoTransport() : liveTransport();

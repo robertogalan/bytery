@@ -12,13 +12,15 @@ import { createEngine } from './engine.ts';
 import { createFakeRunner } from './fake.ts';
 import { createGitHub } from './github.ts';
 import { makeRig } from './harness.ts';
-import { createClaudeRunner, findClaude } from './runner.ts';
+import { createClaudeRunner, findClaude, rootError } from './runner.ts';
 import { parseSchedule } from './schedule.ts';
 import { createSecrets } from './secrets.ts';
 import { VERSION, buildApp } from './server.ts';
 import { createStore } from './store.ts';
 
 const env = process.env;
+const refused = rootError();
+if (refused) { console.error(refused); process.exit(1); }
 const dataDir = path.resolve(env.BYTERY_DATA ?? path.join(homedir(), '.bytery'));
 const port = Number(env.BYTERY_PORT ?? 4400);
 const host = env.BYTERY_HOST ?? '127.0.0.1';
@@ -37,7 +39,7 @@ const github = createGitHub();
 const engine = createEngine({ store, runner, dataDir, deployer: createDeployer(), secrets, github, concurrency: Number(env.BYTERY_CONCURRENCY ?? 2) });
 const automations = createAutomations({ store, engine, github, parseSchedule });
 const app = await buildApp({
-  store, engine, secrets, dataDir, meta, makeRig, password: env.BYTERY_PASSWORD || undefined,
+  store, engine, secrets, dataDir, meta, makeRig, host, password: env.BYTERY_PASSWORD || undefined,
   webDist: fileURLToPath(new URL('../../web/dist', import.meta.url)),
 });
 

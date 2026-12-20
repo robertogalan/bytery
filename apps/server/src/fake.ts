@@ -45,7 +45,7 @@ export function createFakeRunner(o: { delayMs?: number } = {}): Runner {
       const say = (text: string) => opts.onEvent?.({ kind: 'text', text });
       const tool = (name: string, input: Record<string, unknown>): boolean => {
         opts.onEvent?.({ kind: 'tool', tool: name, text: String(input.command ?? input.file_path ?? '') });
-        const block = checkToolUse({ tool: name, input, worktree: opts.cwd, allowProtected: opts.env?.BYTERY_ALLOW_PROTECTED === '1', disabled: (opts.env?.BYTERY_DISABLED ?? '').split(',').filter(Boolean) });
+        const block = checkToolUse({ tool: name, input, worktree: opts.cwd, dataDir: opts.env?.BYTERY_DATA, allowProtected: opts.env?.BYTERY_ALLOW_PROTECTED === '1', disabled: (opts.env?.BYTERY_DISABLED ?? '').split(',').filter(Boolean) });
         if (!block) return true;
         const hit = { ts: Date.now(), ...block, tool: name };
         guards.push(hit);
@@ -99,7 +99,7 @@ export function createFakeRunner(o: { delayMs?: number } = {}): Runner {
         case 'reviewer':
           reply = {
             headline: has('buggy') && round === 1 ? 'I found one bug.' : 'The change matches the intent.',
-            findings: [has('buggy') && round === 1 ? { group: 'bug', text: 'The fake bug from round 1.', file: 'bytery-fake.md' } : { group: 'non_blocking', text: 'The file could use a longer description.', file: 'bytery-fake.md' }],
+            findings: [has('buggy') && round === 1 ? { group: 'bug', text: 'The fake bug from round 1.', file: 'bytery-fake.md', criterion: section(p, 'Review criteria') ? 1 : null } : { group: 'non_blocking', text: 'The file could use a longer description.', file: 'bytery-fake.md' }],
             guide: { why: `It does what was asked: ${title}`, steps: [{ title: 'The change', why: 'The one file that changed.', files: ['bytery-fake.md'] }] },
           };
           break;

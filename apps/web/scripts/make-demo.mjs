@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_AGENTS } from '../../../packages/core/src/roster.ts';
 import { GUARDRAIL_DEFS } from '../../../packages/core/src/guardrails.ts';
 import { presetById } from '../../../packages/core/src/presets.ts';
+// The same list GET /api/providers answers, so the demo's deploy forms match the server's.
+import { PROVIDERS, PROVIDER_INFO } from '../../server/src/deploy.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const src = readFileSync(root + 'mockup/data.js', 'utf8');
@@ -36,7 +38,8 @@ const MODEL = { 'Opus 5.5': 'opus', 'Sonnet 5': 'sonnet', 'Haiku 4.5': 'haiku', 
 const agents = DEFAULT_AGENTS.map(a => { const m = D.AGENTS.find(x => x.id === a.id); return { ...a, model: MODEL[m.model], soul: m.soul, skills: m.skills }; });
 const skills = D.SKILLS.map(s => ({ ...s, ver: s.installed ? s.ver.replace('pinned ', '') : '' }));
 const guardrails = GUARDRAIL_DEFS.map(def => {
-  const g = D.GUARDRAILS.find(x => x.name === def.name);
+  // A guardrail the mockup has no row for (added to core later) appears with its definition and no history.
+  const g = D.GUARDRAILS.find(x => x.name === def.name) ?? { ...def, on: true, fired: 0, last: 'Never' };
   const pct = D.ACTED[def.name];
   return { id: def.id, name: def.name, layer: g.layer, blocks: g.blocks, on: g.on, fired: g.fired, acted: pct == null ? 0 : Math.round(g.fired * pct / 100), lastTs: when(g.last) };
 });
@@ -44,7 +47,7 @@ const guardrails = GUARDRAIL_DEFS.map(def => {
 /* ---------- projects ---------- */
 const GATES = [['Lint', 'pnpm lint'], ['Typecheck', 'pnpm tsc --noEmit'], ['Tests', 'pnpm vitest run'], ['Build', 'pnpm build']].map(([name, cmd]) => ({ name, cmd }));
 const CONFIG = {
-  ssh: p => ({ host: '203.0.113.24', user: 'deploy', command: 'bash scripts/deploy.sh', healthUrl: `https://${p.url}/health` }),
+  ssh: p => ({ host: '203.0.113.24', user: 'deploy', deployCommand: 'bash scripts/deploy.sh', healthUrl: `https://${p.url}/health` }),
   actions: p => ({ workflow: '.github/workflows/deploy.yml', healthUrl: `https://${p.url}` }),
 };
 const projects = D.PROJECTS.map((p, k) => ({
@@ -202,7 +205,8 @@ details[SIM] = {
 /* ---------- write ---------- */
 const out = root + 'apps/web/public/demo/';
 mkdirSync(out + 'shots', { recursive: true });
-writeFileSync(out + 'recording.json', JSON.stringify({ recordedAt: NOW, taskId: SIM, snapshot: snapshotJson, messages, details }));
+const providers = PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields }));
+writeFileSync(out + 'recording.json', JSON.stringify({ recordedAt: NOW, taskId: SIM, snapshot: snapshotJson, messages, details, providers }));
 const shot = (bg, fg, sw) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="${bg}"/><g fill="${fg}"><rect x="38" y="30" width="110" height="9" rx="4.5" opacity=".8"/><rect x="38" y="62" width="200" height="7" rx="3.5" opacity=".3"/><rect x="38" y="84" width="150" height="7" rx="3.5" opacity=".3"/><rect x="38" y="106" width="176" height="7" rx="3.5" opacity=".3"/></g><rect x="252" y="27" width="30" height="16" rx="8" fill="${sw}"/><circle cx="${sw === '#ff5c93' ? 274 : 260}" cy="35" r="5.5" fill="${bg}"/></svg>`;
 writeFileSync(out + 'shots/settings-light.svg', shot('#f6f5f1', '#2a2c30', '#b9b7ae'));
 writeFileSync(out + 'shots/settings-dark.svg', shot('#1b1c1f', '#ecebe6', '#ff5c93'));

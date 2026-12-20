@@ -1,10 +1,10 @@
 /** The small pieces every view shares: icons, avatars, buttons, switches, segmented controls, chips. */
-import { useEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { STAGES, presetById } from '../core.ts';
-import type { Agent, Step, Task } from '../core.ts';
+import type { Agent, Task } from '../core.ts';
 import { errText } from '../api.ts';
-import { toast, useList } from '../store.ts';
+import { toast, useList, useStepsOf } from '../store.ts';
 import { agentMap, asset, cx, statusOf, stripClass } from '../lib.ts';
 import type { NodeStatus } from '../lib.ts';
 import { useSlider } from './hooks.ts';
@@ -45,6 +45,8 @@ const ICON = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5',
   plug: 'M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4',
+  move: 'M8 7l-4 5 4 5M16 7l4 5-4 5M4 12h16',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 } as const;
 export type IconName = keyof typeof ICON;
 export const Icon = ({ n, className }: { n: IconName; className?: string }) => (
@@ -108,14 +110,53 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
   return <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
 }
 
+/** Arrow keys move between the items of a radio group, a tab list or a menu. With `pick` they also choose the item they land on. */
+export function arrows(e: KeyboardEvent<HTMLElement>, sel: string, pick = true) {
+  const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(sel)], i = items.indexOf(document.activeElement as HTMLElement);
+  if (!d || i < 0) return;
+  e.preventDefault();
+  const next = items[(i + d + items.length) % items.length]!;
+  next.focus();
+  if (pick) next.click();
+}
+/** Keeps Tab inside `box` while a dialog or the chat has the focus. */
+export function trapTab(e: KeyboardEvent<HTMLElement>, box: HTMLElement | null = e.currentTarget) {
+  if (e.key !== 'Tab' || !box) return;
+  const items = [...box.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]')].filter(x => x.offsetParent !== null);
+  const first = items[0], last = items.at(-1);
+  if (!first || !last) { e.preventDefault(); return; }
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+/** One choice out of a few: a radio group with a sliding highlight. */
 export function Seg<T extends string | number>({ value, options, onChange, label, className }: { value: T; options: readonly (readonly [T, ReactNode, string?])[]; onChange: (v: T) => void; label: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useSlider(ref, value);
   return (
-    <div className={cx('seg', className)} role="group" aria-label={label} ref={ref}>
-      {options.map(([v, l, title]) => <button type="button" key={String(v)} aria-pressed={v === value} title={title} onClick={() => onChange(v)}>{l}</button>)}
+    <div className={cx('seg', className)} role="radiogroup" aria-label={label} ref={ref} onKeyDown={e => arrows(e, '[role=radio]')}>
+      {options.map(([v, l, title]) => <button type="button" role="radio" key={String(v)} aria-checked={v === value} tabIndex={v === value ? 0 : -1} title={title} onClick={() => onChange(v)}>{l}</button>)}
     </div>
   );
+}
+
+/** A small menu in the top layer, so no scrolling parent clips it. Arrow keys move, Esc closes and hands the focus back. */
+export function Menu({ label, icon, text, items, className }: { label: string; icon: IconName; text?: string; className?: string; items: { label: string; onPick: () => void }[] }) {
+  const id = useId(), pop = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null);
+  const opened = () => {
+    const p = pop.current, r = btn.current?.getBoundingClientRect();
+    if (!p || !r || !p.matches(':popover-open')) return;
+    p.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - p.offsetHeight - 8))}px`;
+    p.style.left = `${Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8))}px`;
+    p.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+  };
+  return <>
+    <button ref={btn} type="button" className={cx('btn', !text && 'ghost icon', className)} aria-label={label} title={text ? undefined : label} aria-haspopup="menu" popoverTarget={id}><Icon n={icon} />{text}</button>
+    <div ref={pop} id={id} popover="auto" role="menu" aria-label={label} className="menu" onToggle={opened} onKeyDown={e => arrows(e, '[role=menuitem]', false)}>
+      {items.map(i => <button type="button" role="menuitem" key={i.label} onClick={() => { pop.current?.hidePopover(); i.onPick(); }}>{i.label}</button>)}
+    </div>
+  </>;
 }
 
 /** A number that ticks when it changes. */
@@ -139,13 +180,31 @@ export function PresetStrip({ id }: { id: string }) {
   const runs = id ? presetById(id).runs : STAGES;
   return <span className="preset-strip" title="Stages this preset runs">{STAGES.map(s => <i key={s} className={runs.includes(s) ? 'on' : ''} />)}</span>;
 }
-/** The eight-segment mini pipeline: where a task is right now. */
-export function Strip({ task, steps }: { task: Task; steps: Step[] }) {
-  const round = Math.max(1, task.round);
+/** The eight-segment mini pipeline: where a task is right now. It reads its own steps, so only this strip renders when one changes. */
+export function Strip({ task }: { task: Task }) {
+  const steps = useStepsOf(task.id), round = Math.max(1, task.round);
   return <span className="strip" title="Pipeline position">{STAGES.map(s => <i key={s} className={stripClass(statusOf(task, steps, round, s))} />)}</span>;
 }
 export const stateChip = (s: Task['state']) => s === 'Running' ? 'run' : s === 'Blocked' ? 'warn' : s === 'Done' || s === 'Review' ? 'ok' : '';
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><b>{title}</b>{children && <p>{children}</p>}</div>;
+/* ---------- page furniture: one of each, used by every view ---------- */
+export const PageHead = ({ title, children }: { title: string; children?: ReactNode }) => <><h1 tabIndex={-1}>{title}</h1>{children && <p className="sub">{children}</p>}</>;
+
+export function Empty({ title, children, panel }: { title: string; children?: ReactNode; panel?: boolean }) {
+  return <div className={cx('empty', panel && 'panel')}><b>{title}</b>{children && <p>{children}</p>}</div>;
 }
+/** Placeholder bars while something loads. Screen readers hear the label once. */
+export const Skeleton = ({ label, rows = 3 }: { label: string; rows?: number }) => (
+  <div className="skel" role="status"><span className="sr">{label}</span>{Array.from({ length: rows }, (_, k) => <i key={k} />)}</div>
+);
+/** A grid of rows that scrolls sideways on a narrow screen instead of squeezing. */
+export const Table = ({ cols, head, min = 720, children }: { cols: string; head?: ReactNode[]; min?: 720 | 820; children: ReactNode }) => (
+  <div className="tscroll"><div className={`rows w${min}`}>{head && <div className={`row head ${cols}`}>{head.map((h, k) => <span key={k}>{h}</span>)}</div>}{children}</div></div>
+);
+export function Field({ label, id, hint, className, children }: { label: string; id: string; hint?: ReactNode; className?: string; children: ReactNode }) {
+  return <div className={cx('field', className)}><label htmlFor={id}>{label}</label>{children}{hint && <span className="hint">{hint}</span>}</div>;
+}
+type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'id'> & { label: string; id: string; mono?: boolean; hint?: ReactNode; onChange: (v: string) => void };
+export const TextField = ({ label, id, mono, hint, onChange, ...rest }: TextProps) => (
+  <Field label={label} id={id} hint={hint}><input className={cx('input', mono && 'mono')} id={id} onChange={e => onChange(e.target.value)} {...rest} /></Field>
+);

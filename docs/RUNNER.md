@@ -25,12 +25,19 @@ Working directory: the task worktree. Environment added to the child:
 | Variable | Value |
 |---|---|
 | `BYTERY_WORKTREE` | the worktree, read by the hook |
+| `BYTERY_DATA` | the data folder, so the hook can refuse reads of its key, secrets file and database |
 | `BYTERY_GUARD_LOG` | `<runDir>/guard.jsonl`, one line per blocked call |
 | `BYTERY_ALLOW_PROTECTED` | `1` when the preset allows lockfile and CI edits |
 | `BYTERY_DISABLED` | guardrail ids that are switched off |
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | `1` |
 
-`BYTERY_PASSWORD` and `BYTERY_CLAUDE_TOKEN` are removed from the child environment.
+`BYTERY_PASSWORD`, `BYTERY_CLAUDE_TOKEN` and the host's own tokens (`GH_TOKEN`, `GITHUB_TOKEN`,
+`VERCEL_TOKEN`, the `AWS_*` keys and the like) are removed from the child environment. Gates get the same
+cleaned environment.
+
+The run is its own process group. A stop sends SIGTERM to the whole group and SIGKILL five seconds later,
+so shells, dev servers and MCP processes the run started end with it. A run that prints nothing for 30
+minutes is stopped the same way and fails with a message that says so.
 
 `<runDir>/settings.json` holds the guardrail hook and switches off the plugins built into the binary:
 
@@ -137,7 +144,8 @@ One JSON object per line on stdout. The runner uses:
 | `result` | `subtype`, `is_error`, `num_turns`, `result` become the `RunResult` |
 
 `thinking` blocks, `rate_limit_event`, `system/thinking_tokens` and lines that are not JSON are ignored.
-An abort (`AbortSignal`) sends SIGTERM and the result is `{ ok: false, error: 'aborted' }`.
+An abort (`AbortSignal`) stops the process group and the result is `{ ok: false, error: 'aborted' }`.
+What the hook checks and what it cannot stop is in `docs/GUARDRAILS.md`.
 
 ## The fake runner
 

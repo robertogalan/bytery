@@ -3,7 +3,7 @@ import type {
   Agent, Automation, Autopilot, ChatMessage, Column, Decision, DeployProvider, EvalState, Guardrail, Project, Question,
   Skill, Snapshot, SteerAction, Task, TaskDetail,
 } from './core.ts';
-import { apply, get, patchLocal, setDetail, toast } from './store.ts';
+import { apply, get, patchLocal, pending, setDetail, toast } from './store.ts';
 import { transport } from './transport.ts';
 
 const req = <T>(method: string, path: string, body?: unknown) => transport.request<T>(method, path, body);
@@ -16,9 +16,12 @@ function land<T extends { id: string }>(k: ListKey, p: Promise<T>): Promise<T> {
 }
 /** Change the store now, send the request, and put the old row back with a toast if it fails. */
 async function optimistic<T extends { id: string }>(k: ListKey, id: string, patch: Record<string, unknown>, call: () => Promise<T>): Promise<boolean> {
-  const prev = patchLocal(k, id, patch);
-  try { await land(k, call()); return true; } catch (e) {
-    if (prev) apply({ t: 'upsert', k, v: prev as unknown as { id: string } & Record<string, unknown> });
+  const key = `${k}:${id}`, prev = patchLocal(k, id, patch), mine = { ...pending.get(key), ...patch };
+  pending.set(key, mine);
+  // Only the newest change to a row lands the server's answer or rolls back; an older one just reports.
+  const settle = (row: unknown) => { if (pending.get(key) !== mine) return; pending.delete(key); if (row) apply({ t: 'upsert', k, v: row as { id: string } & Record<string, unknown> }); };
+  try { settle(await call()); return true; } catch (e) {
+    settle(prev);
     toast(errText(e), 'error');
     return false;
   }

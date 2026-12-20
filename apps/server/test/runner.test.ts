@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { CONTRACTS, parseReply } from '@bytery/core';
 import type { AgentId, ContractId } from '@bytery/core';
 import { createFakeRunner, section } from '../src/fake.ts';
-import { createClaudeRunner, findSkillDirs, hookPath, readGuardLog, stageSkills } from '../src/runner.ts';
+import { childEnv, createClaudeRunner, findSkillDirs, hookPath, readGuardLog, rootError, stageSkills } from '../src/runner.ts';
 import type { RunItem } from '../src/runner.ts';
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'bytery-runner-'));
@@ -155,4 +155,54 @@ out({ type: 'result', subtype: a[1] === 'max' ? 'error_max_turns' : 'success', i
     expect(await p).toMatchObject({ ok: false, error: 'aborted' });
     expect(await createClaudeRunner({ dataDir: tmp, bin: '/no/such/claude' }).run({ ...base('run-c7'), prompt: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('Could not start Claude Code') });
   });
+});
+
+describe('process safety', () => {
+  it('refuses to run as root unless it is allowed', () => {
+    expect(rootError(0, undefined)).toMatch(/does not run as root/);
+    expect(rootError(0, '0')).toMatch(/BYTERY_ALLOW_ROOT=1/);
+    expect(rootError(0, '1')).toBeNull();
+    expect(rootError(1000, undefined)).toBeNull();
+    // Windows has no uid.
+    expect(rootError(undefined, undefined)).toBeNull();
+  });
+
+  it('gives a child the environment without the host tokens', () => {
+    Object.assign(process.env, { BYTERY_PASSWORD: 'p', GH_TOKEN: 'g', AWS_SECRET_ACCESS_KEY: 'a', VERCEL_TOKEN: 'v', BYTERY_KEEP: 'k' });
+    try {
+      const env = childEnv({ EXTRA: '1' });
+      expect([env.BYTERY_PASSWORD, env.GH_TOKEN, env.AWS_SECRET_ACCESS_KEY, env.VERCEL_TOKEN]).toEqual([undefined, undefined, undefined, undefined]);
+      expect([env.BYTERY_KEEP, env.EXTRA, env.PATH]).toEqual(['k', '1', process.env.PATH]);
+    } finally { for (const k of ['BYTERY_PASSWORD', 'GH_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'VERCEL_TOKEN', 'BYTERY_KEEP']) delete process.env[k]; }
+  });
+
+  // A stand-in for claude that starts a long-lived child of its own, like a dev server left running by a tool call.
+  const stub = path.join(tmp, 'claude-tree.mjs');
+  writeFileSync(stub, `#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+writeFileSync(process.env.PID_FILE, String(child.pid));
+console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Started.' }] } }));
+process.on('SIGTERM', () => {});
+setInterval(() => {}, 1000);
+`, { mode: 0o755 });
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const gone = async (pid: number) => { for (let i = 0; i < 400 && alive(pid); i++) await new Promise(r => setTimeout(r, 25)); return !alive(pid); };
+  const opts = (name: string) => ({ role: 'builder' as const, cwd: dir('wt-t'), system: '', model: 'haiku' as const, maxTurns: 3, prompt: 'x', runDir: dir(name) });
+
+  it('ends the whole process tree on a stop, also when claude ignores the first signal', async () => {
+    const pidFile = path.join(tmp, 'tree.pid');
+    const ac = new AbortController();
+    const p = createClaudeRunner({ dataDir: dir('data-t'), bin: stub }).run({ ...opts('run-t1'), env: { PID_FILE: pidFile }, signal: ac.signal, onEvent: e => { if (e.kind === 'text') ac.abort(); } });
+    expect(await p).toMatchObject({ ok: false, error: 'aborted' });
+    expect(await gone(Number(readFileSync(pidFile, 'utf8')))).toBe(true);
+  }, 20_000);
+
+  it('stops a run that has gone silent', async () => {
+    const pidFile = path.join(tmp, 'silent.pid');
+    const r = await createClaudeRunner({ dataDir: dir('data-t'), bin: stub, idleMs: 300 }).run({ ...opts('run-t2'), env: { PID_FILE: pidFile } });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('was silent') });
+    expect(await gone(Number(readFileSync(pidFile, 'utf8')))).toBe(true);
+  }, 20_000);
 });

@@ -1,11 +1,13 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAutomations } from '../src/automations.ts';
+import { createChat } from '../src/chat.ts';
 import { createFakeRunner } from '../src/fake.ts';
 import { git } from '../src/git.ts';
 import { createHarness, fakeDeployer, fakeGitHub, memSecrets } from '../src/harness.ts';
+import type { Runner } from '../src/runner.ts';
 import { parseSchedule } from '../src/schedule.ts';
 import { world } from './helpers.ts';
 
@@ -205,7 +207,7 @@ describe('pipeline', () => {
     const sec = w.store.stepsOf(t.id).find(s => s.stage === 'security' && s.round === 1)!;
     expect(sec).toMatchObject({ status: 'fail', turns: 0 });
     expect(sec.guard).toContain('aws-access-key in config.js');
-    expect(fired(w, 'secrets')).toBe(1);
+    expect(w.store.get('guardrails', 'secrets')).toMatchObject({ fired: 1, acted: 1 });
   });
 
   it('scans for secrets before a push even when the preset has no Security stage', async () => {
@@ -534,5 +536,244 @@ describe('automations', () => {
     expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 2 });
     expect(w.engine.detail(t.id).rounds[1]).toBe('Fix the failing checks on the pull request');
     expect(w.store.get('autopilot', 'checks')!.lastNote).toContain(t.id);
+  });
+});
+
+describe('autonomy and snooze', () => {
+  it('full-auto ships any risk, and each-stage waits for Resume after every stage', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'full-auto' });
+    expect(await w.go('Change the database query')).toMatchObject({ state: 'Done', risk: 'Medium' });
+    w.store.patch('projects', w.project.id, { autonomy: 'each-stage' });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Fix a typo', 'quick-fix');
+    expect(t!.state).toBe('Planned');
+    w.engine.moveTask(t!.id, { state: 'Queued' });
+    for (const at of ['gates', 'shipper']) {
+      await w.engine.idle();
+      expect(w.task(t!.id)).toMatchObject({ state: 'Running', paused: true, at });
+      w.engine.steer(t!.id, 'resume');
+    }
+    await w.engine.idle();
+    // Low risk, but each-stage always stops in Review.
+    expect(w.task(t!.id)).toMatchObject({ state: 'Review', risk: 'Low', paused: false });
+  });
+
+  it('skips a snoozed task and wakes it when its time has passed', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'each-stage' });
+    let now = Date.now();
+    const auto = createAutomations({ store: w.store, engine: w.engine, github: w.deps.github, parseSchedule, now: () => now });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Fix a typo', 'quick-fix');
+    const until = new Date(now + 3_600_000).toISOString();
+    expect(w.engine.moveTask(t!.id, { snoozed: until }).snoozed).toBe(until);
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    w.engine.moveTask(t!.id, { state: 'Queued' });
+    await auto.tick();
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Queued', snoozed: until });
+    now += 2 * 3_600_000;
+    await auto.tick();
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Review', snoozed: null });
+    // A label that is not a time still becomes one.
+    expect(Date.parse(w.engine.moveTask(t!.id, { snoozed: 'until tomorrow' }).snoozed!)).toBeGreaterThan(Date.now());
+  });
+});
+
+describe('signal and noise', () => {
+  it('counts a review criterion as hit when a finding names it, and as fixed when the next review does not', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', criteria: [{ id: 'rc-1', text: 'Money is integer cents', hits: 0, fixed: 0 }, { id: 'rc-2', text: 'No dead code', hits: 0, fixed: 0 }] });
+    const t = await w.go('A buggy change', null);
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    expect(w.store.get('projects', w.project.id)!.criteria).toEqual([{ id: 'rc-1', text: 'Money is integer cents', hits: 1, fixed: 1 }, { id: 'rc-2', text: 'No dead code', hits: 0, fixed: 0 }]);
+  });
+
+  it('counts a guardrail as acted on only when the round after its send-back passes', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    await w.go('A build that will stall');
+    expect(w.store.get('guardrails', 'unfinished')).toMatchObject({ fired: 1, acted: 1 });
+    // A blocked tool call fires its guardrail, but nothing was sent back, so nothing was acted on.
+    await w.go('Do the forbidden thing');
+    expect(w.store.get('guardrails', 'branches')).toMatchObject({ fired: 1, acted: 0 });
+  });
+});
+
+describe('review a pull request', () => {
+  it('fetches the pull request named in the intent and reviews its diff, and says so when there is none', async () => {
+    w = await world();
+    await git(w.repo, ['checkout', '-q', '-b', 'their-branch']);
+    writeFileSync(path.join(w.repo, 'pr.txt'), 'from the pull request\n');
+    await git(w.repo, ['add', '-A']);
+    await git(w.repo, ['commit', '-q', '-m', 'PR work']);
+    await git(w.repo, ['update-ref', 'refs/pull/7/head', 'HEAD']);
+    await git(w.repo, ['checkout', '-q', 'main']);
+    const t = await w.go('Review #7 before we merge it', 'review');
+    expect(t).toMatchObject({ state: 'Review', add: 1 });
+    const d = w.engine.detail(t.id);
+    expect(d.diff).toContain('+from the pull request');
+    expect(d.events.some(e => e.lvl === 1 && e.text.startsWith('I fetched pull request #7.'))).toBe(true);
+    const plain = await w.go('Review the code', 'review');
+    expect(w.engine.detail(plain.id).events.some(e => e.lvl === 1 && e.text.startsWith('The intent names no pull request'))).toBe(true);
+    const gone = await w.go('Review https://github.com/x/y/pull/99', 'review');
+    expect(w.engine.detail(gone.id).events.some(e => e.lvl === 1 && e.text.startsWith('Pull request #99 could not be fetched'))).toBe(true);
+  });
+});
+
+describe('load and housekeeping', () => {
+  it('gives the Planner and the chat a slot from the same cap as task runs', async () => {
+    let live = 0, peak = 0;
+    const inner = createFakeRunner({ delayMs: 25 });
+    const runner: Runner = { name: 'fake', run: async o => { peak = Math.max(peak, ++live); try { return await inner.run(o); } finally { live--; } } };
+    w = await world({ runner, concurrency: 1 });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const other = await w.engine.createProject({ name: 'Other', repo: w.repo });
+    w.store.patch('projects', other.id, { autonomy: 'before-ship' });
+    const [a] = await w.engine.fileTasks(w.project.id, 'first', 'quick-fix');
+    expect(a!.state).toBe('Running');
+    const planned = w.engine.fileTasks(other.id, 'Add a page');
+    const reply = createChat({ store: w.store, engine: w.engine, dataDir: w.dataDir }).send('What is running?').reply;
+    const [tasks, chat] = await Promise.all([planned, reply]);
+    await w.engine.idle();
+    expect(chat.text).toContain('fake chief');
+    expect(w.task(tasks[0]!.id).state).toBe('Review');
+    expect(peak).toBe(1);
+  });
+
+  it('deletes level 3 detail and run folders of finished tasks after 30 days, and keeps the headlines', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'full-auto' });
+    const done = await w.go('Fix a typo');
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const open = await w.go('Fix another typo');
+    expect([done.state, open.state]).toEqual(['Done', 'Review']);
+    const now = Date.now(), old = now - 31 * 86_400_000;
+    const ev = (taskId: string, lvl: 1 | 3, ts: number) => w.store.event({ projectId: w.project.id, taskId, round: 1, stage: 'builder', who: 'builder', kind: lvl === 3 ? 'tool' : 'line', lvl, text: `marker ${lvl} ${ts === old ? 'old' : 'new'}`, ts });
+    ev(done.id, 3, old); ev(done.id, 1, old); ev(done.id, 3, now); ev(open.id, 3, old);
+    const runs = (id: string) => path.join(w.dataDir, 'runs', id.toLowerCase());
+    for (const dir of [runs(done.id), runs(open.id)]) utimesSync(dir, new Date(old), new Date(old));
+    // The automations loop does this once a day.
+    await createAutomations({ store: w.store, engine: w.engine, github: w.deps.github, parseSchedule, now: () => now }).tick();
+    const markers = (id: string) => w.store.eventsOf(id).filter(e => e.text.startsWith('marker')).map(e => e.text);
+    expect(markers(done.id)).toEqual(['marker 1 old', 'marker 3 new']);
+    expect(markers(open.id)).toEqual(['marker 3 old']);
+    expect([existsSync(runs(done.id)), existsSync(runs(open.id))]).toEqual([false, true]);
+  });
+
+  it('waits for a running task to stop before it deletes the project', async () => {
+    w = await world({ runner: createFakeRunner({ delayMs: 200 }) });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Small fix', 'quick-fix');
+    await w.until(() => existsSync(w.engine.wtOf(t!.id)));
+    const wt = w.engine.wtOf(t!.id);
+    await w.engine.deleteProject(w.project.id);
+    await w.engine.idle();
+    expect([w.store.all('tasks'), w.store.all('steps'), w.store.all('projects')]).toEqual([[], [], []]);
+    expect(existsSync(wt)).toBe(false);
+  });
+
+  it('keeps host tokens out of gates and serves only pictures from the worktree as screenshots', async () => {
+    const inner = createFakeRunner();
+    const outside = path.join(mkdtempSync(path.join(tmpdir(), 'bytery-out-')), 'key.png');
+    writeFileSync(outside, 'host secret');
+    const runner: Runner = {
+      name: 'fake',
+      async run(o) {
+        const r = await inner.run(o);
+        if (o.role !== 'qa') return r;
+        writeFileSync(path.join(o.cwd, 'after.png'), 'png');
+        writeFileSync(path.join(o.cwd, 'notes.txt'), 'text');
+        return { ...r, text: r.text.replace('"screenshots": []', `"screenshots": ["after.png", "notes.txt", ${JSON.stringify(outside)}, "../../bytery.db"]`) };
+      },
+    };
+    process.env.GH_TOKEN = 'host-token';
+    try {
+      w = await world({ runner });
+      w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'no host token', cmd: 'test -z "$GH_TOKEN"' }] });
+      const t = await w.go('Make it faster', 'perf');
+      expect(t.state).toBe('Review');
+      expect(stages(w, t.id)).toContain('gates:pass');
+      expect(w.engine.detail(t.id).shots).toEqual([{ label: 'after', url: '/shots/led-1/after.png' }]);
+    } finally { delete process.env.GH_TOKEN; rmSync(path.dirname(outside), { recursive: true, force: true }); }
+  });
+});
+
+describe('ship path', () => {
+  it('reverts the merge on the base branch when the health check fails, and brings it back when the next round ships', async () => {
+    const deployer = fakeDeployer({ healthy: false });
+    w = await world({ deployer });
+    // Round 1 merges, fails its health check and is reverted. Round 2 is held at its gate so the branch can be looked at.
+    const hold = 'grep -q "round 1" bytery-fake.md || while [ ! -e ../../go ]; do sleep 0.05; done';
+    w.store.patch('projects', w.project.id, { autonomy: 'low-risk', url: 'https://ledger.test', deploy: { provider: 'ssh', config: {}, connected: true }, gates: [{ name: 'hold', cmd: hold }] });
+    const repoDir = w.engine.repoOf(w.project.id);
+    const onMain = () => git(repoDir, ['ls-tree', '--name-only', 'main']);
+    // A remote takes a push to main only when main is not checked out there.
+    await git(w.repo, ['checkout', '-q', '--detach']);
+    const [t] = await w.engine.fileTasks(w.project.id, 'Fix the typo in the readme', 'quick-fix');
+    await w.until(() => w.task(t!.id).round === 2);
+    expect(await onMain()).not.toContain('bytery-fake.md');
+    expect(await git(repoDir, ['log', '-1', '--format=%s', 'main'])).toMatch(/^Revert "Merge bytery\/led-1"/);
+    expect(await git(w.repo, ['log', '-1', '--format=%s', 'main'])).toMatch(/^Revert /);
+    expect(w.engine.detail(t!.id).rounds[1]).toContain('I reverted the merge on main.');
+    expect(w.store.get('guardrails', 'revert')).toMatchObject({ fired: 1, acted: 0 });
+    deployer.state.healthy = true;
+    writeFileSync(path.join(w.dataDir, 'go'), '');
+    await w.engine.idle();
+    expect(w.task(t!.id).state).toBe('Done');
+    expect(await onMain()).toContain('bytery-fake.md');
+    expect(await git(w.repo, ['ls-tree', '--name-only', 'main'])).toContain('bytery-fake.md');
+    expect(w.store.get('guardrails', 'revert')).toMatchObject({ fired: 1, acted: 1 });
+    expect(deployer.state.rollbacks).toBe(1);
+  });
+
+  it('refuses a send-back while the task is shipping, and stops autopilot at the round limit', async () => {
+    let release = () => {};
+    const gate = new Promise<void>(r => { release = r; });
+    const base = fakeDeployer();
+    const github = fakeGitHub({ available: true, checks: 'fail' });
+    w = await world({ github, fileUrl: true, deployer: { provider: base.provider, checkHealth: async () => { await gate; return { ok: true, status: 200 }; } } });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', budgets: { turns: 200, rounds: 0 }, url: 'https://ledger.test', deploy: { provider: 'ssh', config: {}, connected: true } });
+    w.store.patch('autopilot', 'checks', { on: true });
+    const t = await w.go('Small fix');
+    await createAutomations({ store: w.store, engine: w.engine, github, parseSchedule, now: () => 1_800_000_000_000 }).tick();
+    // No loop-back rounds are left, so autopilot did not start one.
+    expect(w.task(t.id)).toMatchObject({ state: 'Blocked', round: 1, needs: expect.stringContaining('Round limit') });
+    w.engine.moveTask(t.id, { state: 'Review' });
+    const shipped = w.engine.approve(t.id);
+    await w.until(() => base.state.deploys.includes('production'));
+    expect(() => w.engine.sendBack(t.id, 'One more thing')).toThrow('shipping');
+    expect(() => w.engine.steer(t.id, 'stop')).toThrow('shipping');
+    release();
+    expect(await shipped).toMatchObject({ state: 'Done', round: 1 });
+  });
+
+  it('autopilot starts a Builder round for merge conflicts and for new review comments, each once', async () => {
+    const github = fakeGitHub({ available: true });
+    w = await world({ github, fileUrl: true });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const auto = () => createAutomations({ store: w.store, engine: w.engine, github, parseSchedule, now: () => 1_800_000_000_000 }).tick();
+    const t = await w.go('Small fix');
+    github.state.pr = { mergeable: 'conflict', reviewComments: [{ id: 11, body: 'Rename this', path: 'a.ts' }, { id: 12, body: 'Add a test', path: '' }] };
+    await auto();
+    expect(w.task(t.id).round).toBe(1);
+    w.store.patch('autopilot', 'conflicts', { on: true });
+    w.store.patch('autopilot', 'comments', { on: true });
+    await auto();
+    await w.engine.idle();
+    expect(w.engine.detail(t.id).rounds[1]).toBe('Rebase onto the base branch and resolve the merge conflicts');
+    github.state.pr = { ...github.state.pr, mergeable: 'clean' };
+    await auto();
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 3 });
+    expect(w.store.kv.get<{ findings: string }>(`ctx:${t.id}`)!.findings).toBe('Address these review comments on the pull request:\n- a.ts: Rename this\n- Add a test');
+    expect(w.store.get('autopilot', 'comments')!.lastNote).toBe(`${t.id}: sent back with 2 review comments`);
+    // The same comments are not sent again. A new one is.
+    await auto();
+    expect(w.task(t.id).round).toBe(3);
+    github.state.pr = { mergeable: 'clean', reviewComments: [...github.state.pr.reviewComments, { id: 13, body: 'Typo', path: 'b.ts' }] };
+    await auto();
+    await w.engine.idle();
+    expect(w.task(t.id).round).toBe(4);
+    expect(w.store.kv.get<{ findings: string }>(`ctx:${t.id}`)!.findings).toBe('Address these review comments on the pull request:\n- b.ts: Typo');
   });
 });

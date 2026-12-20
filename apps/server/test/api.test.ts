@@ -70,12 +70,48 @@ describe('projects', () => {
   });
   it('PUT /api/projects/:id/secrets is write-only', async () => {
     expect((await call('PUT', '/api/projects/ledger/secrets', { provider: 'ssh' })).status).toBe(400);
-    expect((await call('PUT', '/api/projects/ledger/secrets', { provider: 'ssh', values: { key: 'TOP-SECRET' } })).body).toEqual({ ok: true });
-    expect(w.deps.secrets.load('ledger', 'ssh')).toEqual({ key: 'TOP-SECRET' });
+    expect((await call('PUT', '/api/projects/ledger/secrets', { provider: 'ssh', values: { privateKey: 'TOP-SECRET' } })).body).toEqual({ ok: true });
+    expect(w.deps.secrets.load('ledger', 'ssh')).toEqual({ privateKey: 'TOP-SECRET' });
     const state = await call('GET', '/api/state');
     expect(state.body.projects[0].deploy).toMatchObject({ provider: 'ssh', connected: true });
     expect(JSON.stringify(state.body)).not.toContain('TOP-SECRET');
     await call('PATCH', '/api/projects/ledger', { deploy: { provider: 'none' } });
+  });
+  it('GET /api/providers lists every provider, and its field names are exactly what secrets and deploy.config take', async () => {
+    const list = (await call('GET', '/api/providers')).body as { id: string; name: string; tag: string; note: string; status: string; fields: { key: string; label: string; secret: boolean; placeholder?: string }[] }[];
+    expect(list.map(p => p.id).sort()).toEqual(['actions', 'aws', 'cloudflare', 'fly', 'netlify', 'none', 'railway', 'render', 'ssh', 'vercel']);
+    for (const p of list) {
+      expect(p, p.id).toMatchObject({ name: expect.any(String), tag: expect.any(String), note: expect.any(String), status: expect.stringMatching(/^(ready|untested|planned)$/) });
+      for (const f of p.fields) expect(f, `${p.id}.${f.key}`).toMatchObject({ key: expect.any(String), label: expect.any(String), secret: expect.any(Boolean) });
+      const keys = (secret: boolean) => Object.fromEntries(p.fields.filter(f => f.secret === secret).map(f => [f.key, 'x']));
+      // Every listed field is accepted where it belongs.
+      const patched = await call('PATCH', '/api/projects/ledger', { deploy: { provider: p.id, config: keys(false) } });
+      expect([p.id, patched.status, patched.body.deploy?.config]).toEqual([p.id, 200, keys(false)]);
+      if (Object.keys(keys(true)).length) {
+        expect([p.id, (await call('PUT', '/api/projects/ledger/secrets', { provider: p.id, values: keys(true) })).status]).toEqual([p.id, 200]);
+        expect(w.deps.secrets.load('ledger', p.id)).toEqual(keys(true));
+      }
+      // A secret field is refused as a setting (it would show up in the snapshot), and a setting is refused as a secret.
+      for (const f of p.fields) {
+        const wrong = f.secret ? await call('PATCH', '/api/projects/ledger', { deploy: { provider: p.id, config: { [f.key]: 'x' } } }) : await call('PUT', '/api/projects/ledger/secrets', { provider: p.id, values: { [f.key]: 'x' } });
+        expect([p.id, f.key, wrong.status]).toEqual([p.id, f.key, 400]);
+      }
+      w.deps.secrets.remove('ledger');
+    }
+    const unknown = await call('PUT', '/api/projects/ledger/secrets', { provider: 'ssh', values: { key: 'x' } });
+    expect(unknown).toMatchObject({ status: 400, body: { error: 'Linux server has no secret called "key". It takes: privateKey.' } });
+    await call('PATCH', '/api/projects/ledger', { deploy: { provider: 'none', config: {} } });
+  });
+  it('refuses repo addresses and branch names that git would read as options', async () => {
+    for (const repo of ['--upload-pack=touch /tmp/x', 'ext::sh -c "touch /tmp/x"']) {
+      expect([repo, (await call('POST', '/api/projects', { name: 'Evil', repo })).status]).toEqual([repo, 400]);
+      expect([repo, (await call('PATCH', '/api/projects/ledger', { repo })).status]).toEqual([repo, 400]);
+    }
+    expect(w.store.all('projects').map(p => p.id)).not.toContain('evil');
+    for (const b of ['-f', '--orphan=x', 'a b', '']) expect([b, (await call('PATCH', '/api/projects/ledger', { branchMain: b })).status]).toEqual([b, 400]);
+    expect((await call('PATCH', '/api/projects/ledger', { branchStaging: 'release/1.x' })).body.branchStaging).toBe('release/1.x');
+    await call('PATCH', '/api/projects/ledger', { branchStaging: null });
+    expect((await call('GET', '/api/tasks/..%2F..%2Fkey')).status).toBe(404);
   });
   it('POST /api/projects/:id/promote needs a staging branch', async () => {
     const r = await call('POST', '/api/projects/ledger/promote');
@@ -156,7 +192,7 @@ describe('tasks', () => {
   it('PATCH /api/tasks/:id moves and edits a card', async () => {
     expect((await call('PATCH', '/api/tasks/LED-1', { state: 'Nowhere' })).status).toBe(400);
     expect((await call('PATCH', '/api/tasks/LED-1', { state: 'Running' })).status).toBe(400);
-    expect((await call('PATCH', '/api/tasks/LED-1', { pri: 'High', title: 'Fix the typo now', position: 0.5, snoozed: 'tomorrow' })).body).toMatchObject({ pri: 'High', title: 'Fix the typo now', position: 0.5, snoozed: 'tomorrow', state: 'Review' });
+    expect((await call('PATCH', '/api/tasks/LED-1', { pri: 'High', title: 'Fix the typo now', position: 0.5, snoozed: '2030-01-01T08:00:00.000Z' })).body).toMatchObject({ pri: 'High', title: 'Fix the typo now', position: 0.5, snoozed: '2030-01-01T08:00:00.000Z', state: 'Review' });
   });
   it('POST steer, feedback and approve', async () => {
     expect((await call('POST', '/api/tasks/LED-1/steer', { how: 'explode' })).status).toBe(400);
@@ -265,6 +301,39 @@ describe('files and websocket', () => {
     writeFileSync(path.join(w.dataDir, 'shots', 'led-1', 'after.png'), 'png');
     expect((await call('GET', '/shots/led-1/after.png')).body).toBe('png');
     expect((await call('GET', '/shots/led-1/nope.png')).status).toBe(404);
+    // An agent wrote these files: they are served as inert pictures, and nothing outside the folder is served.
+    const shot = await call('GET', '/shots/led-1/after.png');
+    expect([shot.headers['content-security-policy'], shot.headers['x-content-type-options']]).toEqual(["sandbox; default-src 'none'", 'nosniff']);
+    writeFileSync(path.join(w.dataDir, 'key'), 'KEY-BYTES');
+    for (const url of ['/shots/../key', '/shots/%2e%2e/key', '/shots/..%2fkey', '/shots/led-1/../../key', '/shots//etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '/..%2f..%2fbytery.db']) {
+      const r = await app.inject({ url });
+      expect([url, r.statusCode === 200 && !r.body.includes('<title>Bytery</title>'), r.body.includes('KEY-BYTES')]).toEqual([url, false, false]);
+    }
+  });
+  it('local mode only answers the app itself: no other site, no other host name', async () => {
+    const from = (headers: Record<string, string>, method: 'GET' | 'POST' = 'GET', url = '/api/state') => app.inject({ method, url, headers, payload: method === 'POST' ? { text: 'hi' } : undefined }).then(r => r.statusCode);
+    expect(await from({})).toBe(200);
+    expect(await from({ origin: 'http://localhost:80' })).toBe(200);
+    expect(await from({ host: '127.0.0.1:4400', origin: 'http://127.0.0.1:4400' })).toBe(200);
+    expect(await from({ host: 'localhost:5173', origin: 'http://localhost:5173' })).toBe(200);
+    expect(await from({ host: '127.0.0.1:4400', origin: 'http://127.0.0.1:5173' })).toBe(200);
+    // A page on another site, in the user's browser.
+    expect(await from({ origin: 'https://evil.example' })).toBe(403);
+    expect(await from({ origin: 'https://evil.example' }, 'POST', '/api/chat')).toBe(403);
+    expect(await from({ origin: 'null' }, 'POST', '/api/chat')).toBe(403);
+    expect(await from({ origin: 'http://localhost:9999' }, 'POST', '/api/chat')).toBe(403);
+    expect(await from({ origin: 'https://evil.example' }, 'GET', '/ws')).toBe(403);
+    expect(await from({ origin: 'https://evil.example' }, 'GET', '/shots/led-1/after.png')).toBe(403);
+    // DNS rebinding: the attacker's name points at 127.0.0.1, so the Origin matches the Host.
+    expect(await from({ host: 'evil.example:4400', origin: 'http://evil.example:4400' })).toBe(403);
+    expect(await from({ host: 'evil.example:4400' })).toBe(403);
+    // The app shell itself is not guarded.
+    expect(await from({ origin: 'https://evil.example' }, 'GET', '/')).toBe(200);
+    // Bound to a LAN address on purpose: any host name reaches it, another site still does not.
+    const lan = await buildApp({ store: w.store, engine: w.engine, secrets: w.deps.secrets, dataDir: w.dataDir, meta, host: '0.0.0.0' });
+    expect((await lan.inject({ url: '/api/state', headers: { host: '192.168.1.20:4400', origin: 'http://192.168.1.20:4400' } })).statusCode).toBe(200);
+    expect((await lan.inject({ url: '/api/state', headers: { host: '192.168.1.20:4400', origin: 'https://evil.example' } })).statusCode).toBe(403);
+    await lan.close();
   });
   it('rejects a body that is not JSON', async () => {
     const r = await app.inject({ method: 'POST', url: '/api/chat', payload: '{nope', headers: { 'content-type': 'application/json' } });
@@ -283,7 +352,18 @@ describe('files and websocket', () => {
     w.store.patch('guardrails', 'deny', { on: true });
     await w.until(() => got.length >= 3);
     expect(got.slice(1)).toMatchObject([{ t: 'toast', text: 'hello' }, { t: 'upsert', k: 'guardrails', v: { id: 'deny' } }]);
+    // A second browser gets the same messages, and a closed one is forgotten.
+    const ws2 = new WebSocket(`ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/ws`);
+    const got2: ServerMessage[] = [];
+    ws2.addEventListener('message', e => got2.push(JSON.parse(String(e.data))));
+    await w.until(() => got2.length >= 1);
     ws.close();
+    await new Promise(r => ws.addEventListener('close', r));
+    w.store.toast('again');
+    await w.until(() => got2.length >= 2);
+    expect(got2[1]).toEqual({ t: 'toast', text: 'again' });
+    expect(got).toHaveLength(3);
+    ws2.close();
   });
 });
 
@@ -296,6 +376,11 @@ describe('auth in server mode', () => {
     expect((await secure.inject({ url: '/api/health' })).statusCode).toBe(200);
     for (const url of ['/api/state', '/api/tasks/LED-1', '/ws', '/shots/led-1/after.png']) expect([url, (await secure.inject({ url })).statusCode]).toEqual([url, 401]);
     expect((await secure.inject({ method: 'POST', url: '/api/projects', payload: { name: 'X' } })).statusCode).toBe(401);
+    // The same routes spelled with escapes are the same routes.
+    for (const url of ['/%61pi/state', '/api/%73tate', '/%77s', '/%73hots/led-1/after.png', '/api/state?x=1', '/api/state/']) {
+      const r = await secure.inject({ url });
+      expect([url, r.statusCode === 200 && !r.body.includes('<title>')]).toEqual([url, false]);
+    }
   });
   it('logs in with the password and sets a signed http-only cookie', async () => {
     expect((await secure.inject({ method: 'POST', url: '/api/login', payload: {} })).statusCode).toBe(400);
@@ -313,6 +398,19 @@ describe('auth in server mode', () => {
     expect((await secure.inject({ url: '/api/state', headers: { cookie: `bytery=${Number(exp) + 1}.${mac}` } })).statusCode).toBe(401);
     expect((await secure.inject({ url: '/api/state', headers: { cookie: `bytery=${exp}.${'0'.repeat(64)}` } })).statusCode).toBe(401);
     expect((await secure.inject({ url: '/api/state', headers: { cookie: 'bytery=garbage' } })).statusCode).toBe(401);
+  });
+  it('locks the login for a minute after five wrong passwords from one address', async () => {
+    const login = (password: string, remoteAddress: string) => secure.inject({ method: 'POST', url: '/api/login', payload: { password }, remoteAddress }).then(r => r.statusCode);
+    for (let i = 0; i < 5; i++) expect(await login('wrong', '10.0.0.7')).toBe(401);
+    expect(await login('wrong', '10.0.0.7')).toBe(429);
+    // Even the right password waits, or the limit would only slow a guesser down by one request.
+    expect(await login('correct horse', '10.0.0.7')).toBe(429);
+    expect(await login('correct horse', '10.0.0.8')).toBe(200);
+    // A good login clears the count for that address.
+    for (let i = 0; i < 4; i++) expect(await login('wrong', '10.0.0.9')).toBe(401);
+    expect(await login('correct horse', '10.0.0.9')).toBe(200);
+    for (let i = 0; i < 5; i++) expect(await login('wrong', '10.0.0.9')).toBe(401);
+    expect(await login('wrong', '10.0.0.9')).toBe(429);
   });
   it('local mode has no login', async () => {
     expect((await call('POST', '/api/login', { password: 'anything' })).body).toEqual({ ok: true });
