@@ -81,7 +81,7 @@ export const DEFAULT_AGENTS: Agent[] = [
     "id": "reviewer",
     "name": "CPC",
     "role": "Reviewer",
-    "machine": "Amstrad CPC 6128",
+    "machine": "Amstrad CPC 464",
     "hue": 0,
     "kind": "line",
     "line": "Checks the change against the intent and past decisions, then writes the guide.",
