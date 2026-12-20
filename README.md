@@ -10,6 +10,8 @@ Bytery is for one person. It runs on your laptop or your own server, on your own
 
 ![The run screen: the pipeline as a live graph](docs/img/run.png)
 
+![The board](docs/img/board.png)
+
 ## What it does
 
 - **Intent in, pull request out.** Create a project, point it at a repository, write the change in plain words. The Planner turns it into tasks with acceptance criteria.
@@ -67,7 +69,7 @@ apps/web          React and Vite. Also builds as a static demo that replays a re
 ```
 
 TypeScript throughout. The server runs its `.ts` files directly on Node, with no build step. The whole
-thing has five runtime dependencies: Fastify, two Fastify plugins, Zod, and React.
+thing has six runtime dependencies: Fastify, two Fastify plugins, Zod, React and React DOM.
 
 Claude Code does the work. Bytery never runs its own agent loop: it starts `claude -p` in the task's
 worktree with a minimal, explicit configuration, a guardrail hook and the agent's soul and contract, and
@@ -86,12 +88,14 @@ Permissions are skipped, so these are the safety layer. Each one is listed in th
 | Command deny list | Hook | Recursive deletes, force pushes, sudo, piping downloads into a shell |
 | Protected paths | Hook | `.env` files, CI config, lockfiles, deploy config |
 | Protected branches | Hook | Any push by an agent. Only the ship path pushes |
+| Secret files | Hook | Reading SSH keys, cloud credentials and the Bytery key file |
 | Secret scan | Runner | Keys and tokens in a diff before push |
 | Diff patterns | Runner | Shell injection, eval, unsafe deserialization, unescaped output, destructive SQL |
 | Deploy credentials isolation | Runner | Deploy tokens reaching an agent |
 | Turn budget, round limit | Runner | Runaway tasks (200 turns and 3 rounds by default) |
 | Unfinished work detection | Runner | A builder that stops while waiting being marked done |
 | Minimal agent config | Runner | Your personal Claude Code plugins, skills and MCP servers leaking into a run |
+| Unprivileged OS user | Runner | Bytery running as root |
 | Security review | Model | Risky diffs. "Needs you" is cleared only from the Inbox |
 | Deploy auto-revert | Recovery | A deploy that fails its health check staying live |
 
