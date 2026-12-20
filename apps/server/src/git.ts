@@ -79,7 +79,9 @@ export async function removeWorktree(repoDir: string, wt: string): Promise<void>
 /** Commits everything in the worktree. Returns the new sha, or null when there was nothing to commit. */
 export async function commitAll(wt: string, message: string): Promise<string | null> {
   await git(wt, ['add', '-A']);
-  if (await ok(wt, ['diff', '--cached', '--quiet'])) return null;
+  // A merge the agent resolved in favour of the branch changes no file, and still has to be recorded or the branch stays behind.
+  const merging = await ok(wt, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
+  if (!merging && await ok(wt, ['diff', '--cached', '--quiet'])) return null;
   await git(wt, ['commit', '-q', '--no-verify', '-m', message]);
   return head(wt);
 }

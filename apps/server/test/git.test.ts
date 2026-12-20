@@ -171,3 +171,20 @@ describe('adoptBase', () => {
     rmSync(repo, { recursive: true, force: true });
   });
 });
+
+describe('commitAll', () => {
+  it('records a merge the agent resolved without changing a file', async () => {
+    const repo = await makeRepo({ 'a.txt': 'one\n' });
+    const sh = (args: string[]) => git.git(repo, args);
+    await sh(['checkout', '-q', '-b', 'work']);
+    writeFileSync(path.join(repo, 'a.txt'), 'mine\n'); await sh(['commit', '-qam', 'mine']);
+    await sh(['checkout', '-q', 'main']);
+    writeFileSync(path.join(repo, 'a.txt'), 'theirs\n'); await sh(['commit', '-qam', 'theirs']);
+    await sh(['checkout', '-q', 'work']);
+    await sh(['merge', 'main']).catch(() => {});
+    writeFileSync(path.join(repo, 'a.txt'), 'mine\n');
+    expect(await git.commitAll(repo, 'Merge main')).not.toBeNull();
+    await sh(['merge-base', '--is-ancestor', 'main', 'work']);
+    rmSync(repo, { recursive: true, force: true });
+  });
+});
