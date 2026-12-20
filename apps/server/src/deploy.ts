@@ -8,8 +8,13 @@ import type { DeployCtx, Deployer, DeployResult, GitHub, Provider } from './port
 
 type Status = 'ready' | 'untested' | 'planned';
 
-export const PROVIDER_INFO: Record<DeployProvider, { name: string; tag: string; note: string; status: Status }> = {
-  vercel: { name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested' },
+export const PROVIDER_INFO: Record<DeployProvider, { name: string; tag: string; note: string; status: Status; steps?: string[] }> = {
+  vercel: { name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested', steps: [
+    'Create a free account at vercel.com and confirm your email address.',
+    'Vercel emails a code or a link when you sign in from a new place. Open that email and approve it before you go on.',
+    'Open vercel.com/account/tokens, create a token with the scope "Full Account" and copy it. An AI Gateway key (it starts with vck_) is a different thing and cannot deploy.',
+    'Paste the token here and save. Bytery tests it straight away and tells you what is missing.',
+  ] },
   ssh: { name: 'Linux server', tag: 'SSH', note: 'Any VPS. Host, key, deploy command and a health URL.', status: 'ready' },
   actions: { name: 'GitHub Actions', tag: 'Workflow', note: 'Bytery waits for your workflow and reads the result.', status: 'ready' },
   aws: { name: 'AWS', tag: 'Access key', note: 'Amplify or S3 + CloudFront.', status: 'untested' },
@@ -130,6 +135,22 @@ function vercelProvider(deps: DeployDeps): Provider {
 
   return {
     id: 'vercel',
+    async check(ctx) {
+      const out: import('./ports.ts').DeployCheck[] = [];
+      const add = (label: string, ok: boolean, fix?: string) => { out.push({ label, ok, ...(ok || !fix ? {} : { fix }) }); return ok; };
+      if (!add('A token is stored', !!ctx.secrets.token, 'Create a token at vercel.com/account/tokens and save it here.')) return out;
+      try {
+        const user = await api(ctx, 'GET', '/v2/user');
+        if (!add(ok(user) ? `Vercel accepts the token (account ${user.body?.user?.username ?? 'unknown'})` : 'Vercel accepts the token', ok(user), `${why(user)}. Create a new token at vercel.com/account/tokens. If Vercel just emailed you a code or a link, approve it first.`)) return out;
+        // A real access token can read its own record. Other kinds of Vercel key (AI Gateway) cannot.
+        const token = await api(ctx, 'GET', '/v5/user/tokens/current');
+        add('The token is an access token that can deploy', ok(token) && !user.body?.user?.limited, 'This key can read the account but cannot create projects or deploy. Create a token with the scope "Full Account" at vercel.com/account/tokens. A key that starts with vck_ is an AI Gateway key.');
+        const name = projectName(ctx), found = await api(ctx, 'GET', `/v9/projects/${encodeURIComponent(name)}`);
+        add(ok(found) ? `The Vercel project "${name}" exists and will be used` : `The Vercel project "${name}" will be created on the first deploy`, ok(found) || found.status === 404, `Could not look up the project. ${why(found)}`);
+      } catch (e) { add('Vercel can be reached', false, errText(e)); }
+      add('The project repository is on GitHub', !!githubRepo(ctx.project.repo), 'Vercel deploys from GitHub. Set the repository of this project to a GitHub URL, or leave it empty on a new project so Bytery creates one.');
+      return out;
+    },
     fields: [
       { key: 'token', label: 'Access token', secret: true, placeholder: 'From vercel.com/account/tokens' },
       { key: 'teamId', label: 'Team ID (optional)', secret: false, placeholder: 'team_...' },

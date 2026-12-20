@@ -68,6 +68,7 @@ requires the session cookie; local mode needs no login but only answers the app 
 | POST `/api/tasks/:id/steer` | `{ how: SteerAction }` | `Task` |
 | POST `/api/tasks/:id/feedback` | `{ text }` | `Task` (starts a new round) |
 | POST `/api/tasks/:id/approve` | | `Task` (ships it) |
+| POST `/api/projects/:id/deploy/check` | | `{ label, ok, fix? }[]`: tries the stored deploy settings without deploying |
 | POST `/api/questions/:id/answer` | `{ choice: number \| 'own', text? }` | `Question` |
 | POST `/api/questions/:id/dismiss` | | `Question` |
 | PATCH `/api/agents/:id` | `{ soul?, model?, skills? }` | `Agent` |

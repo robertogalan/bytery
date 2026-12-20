@@ -79,7 +79,8 @@ describe('provider registry', () => {
   });
 
   it('carries the UI info', () => {
-    expect(PROVIDER_INFO.vercel).toEqual({ name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested' });
+    expect(PROVIDER_INFO.vercel).toMatchObject({ name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested' });
+    expect(PROVIDER_INFO.vercel.steps).toHaveLength(4);
     expect(PROVIDER_INFO.ssh).toMatchObject({ name: 'Linux server', tag: 'SSH', status: 'ready' });
     expect(PROVIDER_INFO.actions).toMatchObject({ name: 'GitHub Actions', tag: 'Workflow', status: 'ready' });
     expect(PROVIDER_INFO.aws).toMatchObject({ tag: 'Access key', note: 'Amplify or S3 + CloudFront.', status: 'untested' });
@@ -254,6 +255,21 @@ describe('vercel provider (fake fetch)', () => {
     expect(r).toEqual({ url: null, note: 'Linked to the existing Vercel project ledger.' });
     expect(f.reqs).toHaveLength(1);
     expect(f.reqs[0]).toMatchObject({ url: 'https://api.vercel.com/v9/projects/ledger', method: 'GET', headers: { Authorization: 'Bearer tok_123' } });
+  });
+
+  it('check: says in plain words why a key that cannot deploy will not work', async () => {
+    const f = fakeFetch({ status: 200, json: { user: { username: 'me', limited: true } } }, { status: 404, json: { error: { message: 'Token not found.' } } }, { status: 404, json: {} });
+    const r = await vercel(f.fetch).check!(ctxFor(project('vercel', {}, 'https://github.com/me/ledger'), secrets));
+    expect(r.map(c => c.ok)).toEqual([true, true, false, true, true]);
+    expect(r[1]!.label).toBe('Vercel accepts the token (account me)');
+    expect(r[2]!.fix).toContain('Full Account');
+    expect(f.reqs.map(q => q.url.replace('https://api.vercel.com', ''))).toEqual(['/v2/user', '/v5/user/tokens/current', '/v9/projects/ledger']);
+  });
+
+  it('check: stops at the first thing to fix when there is no token', async () => {
+    const f = fakeFetch({ status: 200, json: {} });
+    expect(await vercel(f.fetch).check!(ctxFor(project('vercel'), {}))).toEqual([{ label: 'A token is stored', ok: false, fix: 'Create a token at vercel.com/account/tokens and save it here.' }]);
+    expect(f.reqs).toHaveLength(0);
   });
 
   it('makes any project name one Vercel accepts: lowercase, no spaces, never three dashes', async () => {

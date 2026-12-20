@@ -683,3 +683,13 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
 .intent:has(textarea:hover):not(:focus-within){border-color:var(--faint)}
 
 .board-ask{margin:14px 0 2px}
+
+/* deploy setup: the steps to get a credential, and the result of trying it */
+.steps-list{list-style:decimal;padding-left:20px;margin:4px 0 16px;display:grid;gap:6px;color:var(--muted);font-size:13px;max-width:70ch}
+.steps-list li::marker{color:var(--faint);font-family:var(--mono);font-size:12px}
+.checks{display:grid;gap:8px;margin-top:14px;font-size:13px}
+.checks li{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:baseline}
+.checks b{font:500 11px/1.6 var(--mono);text-align:center;border-radius:var(--r-s);padding:0 4px}
+.checks .ok b{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.checks .bad b{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent)}
+.checks small{display:block;color:var(--muted);margin-top:2px}

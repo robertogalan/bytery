@@ -7,8 +7,8 @@ import { api } from '../api.ts';
 import { go } from '../router.ts';
 import { toast } from '../store.ts';
 import { count, cx, nameOf } from '../lib.ts';
-import { ProviderPicker, providerName, useProviders } from '../providers.tsx';
-import type { Provider } from '../providers.tsx';
+import { CheckList, ProviderPicker, ProviderSteps, providerName, useProviders } from '../providers.tsx';
+import type { DeployCheck, Provider } from '../providers.tsx';
 import { useReturnFocus } from '../components/hooks.ts';
 import { Btn, Field, Icon, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
 import { ProjectHead } from './Project.tsx';
@@ -25,6 +25,9 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
   const cfgKey = JSON.stringify(p.deploy.config);
   useEffect(() => { setCfg(JSON.parse(cfgKey) as Record<string, string>); setSecret({}); }, [d.id, cfgKey]);
   const secrets = d.fields.filter(f => f.secret), connected = p.deploy.connected;
+  const [checks, setChecks] = useState<DeployCheck[] | null>(null);
+  useEffect(() => setChecks(null), [d.id]);
+  const test = async () => { setChecks(await api.checkDeploy(p.id)); };
 
   async function save() {
     const values = Object.fromEntries(secrets.map(f => [f.key, (secret[f.key] ?? '').trim()]).filter(([, v]) => v));
@@ -33,6 +36,8 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
     if (JSON.stringify(config) !== cfgKey) await api.patchProject(p.id, { deploy: { ...p.deploy, config } });
     if (Object.keys(values).length) { await api.putSecrets(p.id, d.id, values); setSecret({}); }
     toast(`${d.name} settings saved.`);
+    // Try them right away, so a wrong key shows up now and not at the first deploy.
+    await test().catch(() => {});
   }
   return (
     <form className="panel prov-detail" key={d.id} onSubmit={e => e.preventDefault()}>
@@ -41,6 +46,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
       </div>
       {d.status === 'untested' && <p className="hint flush">Not yet tested against a live account. Check the first deploy yourself.</p>}
       {d.fields.length ? <>
+        {!connected && <ProviderSteps d={d} />}
         <div className="grid2">
           {d.fields.map(f => {
             const id = `pf-${f.key}`, long = f.placeholder?.startsWith('-----');
@@ -54,7 +60,8 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
           })}
         </div>
         {secrets.length > 0 && <p className="hint">Secrets are stored encrypted on this server and never shown again.{d.id === 'vercel' ? ' The Hobby plan is for personal, non-commercial projects.' : ''}</p>}
-        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (connected ? 'Save changes' : `Save and connect ${d.name}`) : 'Save'}</Btn></div>
+        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (connected ? 'Save changes' : `Save and connect ${d.name}`) : 'Save'}</Btn>{connected && <Btn onClick={test}>Test the connection</Btn>}</div>
+        {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">Saved. This provider has no connection test.</p>)}
       </> : <p className="muted">Nothing to set up. Tasks stop at the pull request, and you merge and deploy yourself.</p>}
     </form>
   );

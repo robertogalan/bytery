@@ -6,7 +6,15 @@ import { transport } from './transport.ts';
 import { Skeleton } from './components/ui.tsx';
 
 export interface ProviderField { key: string; label: string; secret: boolean; placeholder?: string }
-export interface Provider { id: DeployProvider; name: string; tag: string; note: string; status: 'ready' | 'untested' | 'planned'; fields: ProviderField[] }
+export interface Provider { id: DeployProvider; name: string; tag: string; note: string; status: 'ready' | 'untested' | 'planned'; fields: ProviderField[]; steps?: string[] }
+export interface DeployCheck { label: string; ok: boolean; fix?: string }
+
+/** How to get the credentials, in order. New users skip a form they do not understand, so the steps sit right above it. */
+export const ProviderSteps = ({ d }: { d: Provider }) => d.steps?.length ? <ol className="steps-list">{d.steps.map(s => <li key={s}>{s}</li>)}</ol> : null;
+/** What the server found when it tried the stored settings. */
+export const CheckList = ({ checks }: { checks: DeployCheck[] }) => (
+  <ul className="checks" aria-live="polite">{checks.map(c => <li key={c.label} className={c.ok ? 'ok' : 'bad'}><b>{c.ok ? 'OK' : 'Fix'}</b><span>{c.label}{c.fix && <small>{c.fix}</small>}</span></li>)}</ul>
+);
 
 let loading = false;
 function loadProviders() {

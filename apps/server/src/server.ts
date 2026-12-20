@@ -184,6 +184,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     engine.settingsChanged(p.id);
     return { ok: true };
   });
+  app.post('/api/projects/:id/deploy/check', async req => {
+    const p = need(store.get('projects', id(req)), 'project'), provider = DEPLOY_PROVIDERS.find(x => x.id === p.deploy.provider)!;
+    if (!provider.check) return [];
+    return provider.check({ project: p, cwd: engine.repoOf(p.id), branch: p.branchMain, env: 'preview', sha: '', secrets: secrets.has(p.id, p.deploy.provider) ? secrets.load(p.id, p.deploy.provider) : {}, log: () => {} });
+  });
   app.post('/api/projects/:id/promote', async req => { await engine.promote(id(req)); return { ok: true }; });
   app.post('/api/projects/:id/tasks', async req => { const b = S.tasks.parse(req.body); return engine.fileTasks(id(req), b.intent, b.preset); });
   app.post('/api/projects/:id/decisions', async req => {

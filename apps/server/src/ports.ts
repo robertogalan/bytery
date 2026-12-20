@@ -30,12 +30,16 @@ export interface Provider {
   id: DeployProvider;
   /** Fields the UI collects. `secret` ones are stored encrypted, the rest live in project.deploy.config. */
   fields: { key: string; label: string; secret: boolean; placeholder?: string }[];
+  /** Tries the stored settings without deploying anything. Each line says what was checked and, when it failed, what to do. */
+  check?(ctx: DeployCtx): Promise<DeployCheck[]>;
   /** One-time setup: create or link the remote project. */
   setup?(ctx: DeployCtx): Promise<{ url: string | null; note: string }>;
   deploy(ctx: DeployCtx): Promise<DeployResult>;
   /** Put the previous version back. `previous` is what the last good deploy returned. */
   rollback(ctx: DeployCtx, previous: { id: string | null; sha: string | null }): Promise<DeployResult>;
 }
+
+export interface DeployCheck { label: string; ok: boolean; fix?: string }
 
 export interface Deployer {
   provider(id: DeployProvider): Provider;

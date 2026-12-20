@@ -181,6 +181,7 @@ function demoTransport(): Transport {
         send({ t: 'remove', k: 'projects', id: rid! });
         return { ok: true };
       }
+      case 'POST projects/:id/deploy/check': return [{ label: 'This is a recording, so nothing was tested', ok: true }];
       case 'PUT projects/:id/secrets': { const p = find(snap.projects, rid!, 'project'); up('projects', { ...p, deploy: { ...p.deploy, connected: true } }); return { ok: true }; }
       case 'POST projects/:id/promote': find(snap.projects, rid!, 'project'); return { ok: true };
       case 'POST projects/:id/tasks': {
