@@ -151,3 +151,23 @@ describe('git safety', () => {
     await expect(git.revert(dir, 'main', 'nope')).rejects.toThrow();
   });
 });
+
+describe('adoptBase', () => {
+  it('lets a branch go on after its squash merge without fighting its own work', async () => {
+    const repo = await makeRepo({ 'a.txt': 'one\n' });
+    const sh = (args: string[]) => git.git(repo, args);
+    await sh(['checkout', '-q', '-b', 'work']);
+    writeFileSync(path.join(repo, 'a.txt'), 'one\ntwo\n'); await sh(['commit', '-qam', 'two']);
+    writeFileSync(path.join(repo, 'a.txt'), 'one\ntwo\nthree\n'); await sh(['commit', '-qam', 'three']);
+    await sh(['checkout', '-q', 'main']);
+    await sh(['merge', '-q', '--squash', 'work']); await sh(['commit', '-qm', 'Squash of work']);
+    await sh(['checkout', '-q', 'work']);
+    await git.adoptBase(repo, 'main');
+    writeFileSync(path.join(repo, 'a.txt'), 'one\n2\nthree\n'); await sh(['commit', '-qam', 'fix']);
+    await sh(['checkout', '-q', 'main']);
+    // Without adoptBase this second squash conflicts on a.txt.
+    await sh(['merge', '-q', '--squash', 'work']); await sh(['commit', '-qm', 'Squash of the fix']);
+    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('one\n2\nthree\n');
+    rmSync(repo, { recursive: true, force: true });
+  });
+});

@@ -830,6 +830,8 @@ export function createEngine(deps: EngineDeps) {
       const r = await release(task, project, env.repoDir, ctx.base, merge);
       // A squash merge of a pull request leaves no merged history behind, so only a local merge needs its revert undone later.
       if (r.reverted && ctx.prNumber == null) setCtx(task.id, { reverted: r.reverted });
+      // The pull request is merged and the release failed: the next round goes on from the merged state, not against it.
+      if (!r.ok && !r.reverted && merge && ctx.prNumber != null) { await git.adoptBase(env.wt, ctx.base).catch(() => {}); setCtx(task.id, { prNumber: null }); }
       if (r.ok) settle(task.id, 'ship');
       return r;
     } finally { shipping.delete(task.id); }

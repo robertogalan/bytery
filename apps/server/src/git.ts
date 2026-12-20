@@ -170,6 +170,15 @@ export async function mergeLocal(repoDir: string, branch: string, base: string):
   await git(repoDir, ['merge', '-q', '--no-ff', '-m', `Merge ${branch}`, branch]);
 }
 
+/**
+ * After a squash merge the base holds this branch's work as one new commit that the branch does not know.
+ * Recording the base as merged, keeping the branch's own files, lets later work on the branch merge cleanly.
+ * Only right when the base's tip is the squash of this branch, which is what the caller checked.
+ */
+export async function adoptBase(wt: string, base: string): Promise<void> {
+  await git(wt, ['merge', '-q', '-s', 'ours', '--no-edit', base]);
+}
+
 /** Brings the clone's base branch up to date after a merge on the remote. */
 export async function syncBase(repoDir: string, base: string): Promise<void> {
   if (!(await hasRemote(repoDir))) return;
