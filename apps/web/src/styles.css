@@ -154,12 +154,13 @@ a.row:hover{background:var(--hover)}
 .strip{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
 /* One round avatar per stage. Waiting is dimmed, not needed is gray, the working one has a ring that turns. */
 .dot{position:relative;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none}
-.dot .av{border-radius:50%;opacity:.36;transition:opacity .3s,filter .3s}
+.strip .dot{background:rgba(0,0,0,.28)}[data-theme=light] .strip .dot{background:rgba(0,0,0,.07)}
+.dot .av{border-radius:50%;opacity:.4;filter:brightness(.65);transition:opacity .3s,filter .3s}
 .dot.now{z-index:1}
 /* A board card can be narrow: there the avatars close up and overlap as far as the card needs, like a stack. */
 .strip-row .strip{display:flex;gap:0;max-width:176px}.strip-row .dot{flex:0 1 22px;min-width:0;justify-items:start;padding-left:2px}.strip-row .dot:last-child{flex:none}
-.dot.done .av,.dot.now .av,.dot.fail .av,.dot.on .av{opacity:1}
-.dot.skip .av{opacity:.22;filter:grayscale(1)}
+.dot.done .av,.dot.now .av,.dot.fail .av,.dot.on .av{opacity:1;filter:none}
+.dot.skip .av{opacity:.3;filter:grayscale(1) brightness(.6)}
 .dot.fail .av{box-shadow:0 0 0 1.5px var(--bad)}
 .dot.now::before{content:'';position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;background:conic-gradient(var(--accent) 0 30%,color-mix(in srgb,var(--accent) 22%,transparent) 30% 100%);
   -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));animation:spin .9s linear infinite}
