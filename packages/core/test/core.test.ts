@@ -75,9 +75,11 @@ describe('guardrail hook checks', () => {
       mkdirSync(path.join(real, 'src'));
       symlinkSync('/etc', path.join(real, 'link'));
       symlinkSync(path.join(homedir(), '.ssh'), path.join(real, 'keys'));
+      symlinkSync('/nonexistent-bytery-target', path.join(real, 'dangling'));
       const at = { worktree: real };
       expect(checkToolUse({ tool: 'Write', input: { file_path: path.join(real, 'link', 'passwd') }, ...at })?.guardrail).toBe('worktree');
       expect(checkToolUse({ tool: 'Write', input: { file_path: path.join(real, 'src', 'a.ts') }, ...at })).toBeNull();
+      expect(checkToolUse({ tool: 'Write', input: { file_path: path.join(real, 'dangling', 'x') }, ...at })?.guardrail).toBe('worktree');
       expect(checkToolUse({ tool: 'Bash', input: { command: 'echo x > link/passwd' }, ...at })?.guardrail).toBe('worktree');
       expect(checkToolUse({ tool: 'Bash', input: { command: 'cat keys/id_ed25519' }, ...at })?.guardrail).toBe('secret-files');
       expect(checkToolUse({ tool: 'Read', input: { file_path: path.join(real, 'keys', 'id_ed25519') }, ...at })?.guardrail).toBe('secret-files');

@@ -3,7 +3,7 @@
  * so these pure functions are the safety layer. The hook (hook.ts) and the runner call them.
  * What the hook cannot stop, and which layer covers it, is in docs/GUARDRAILS.md.
  */
-import { realpathSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Guardrail } from './types.ts';
@@ -37,10 +37,12 @@ const PROTECTED = [
 const isProtected = (rel: string) => !/\.env\.(example|sample|template)$/.test(rel) && PROTECTED.some(r => r.test(rel));
 
 /** Follows symlinks in the part of a path that exists, so a link inside the worktree cannot lead a write or a read outside it. */
-function real(p: string): string {
+function real(p: string, hops = 0): string {
   let dir = path.resolve(p), rest = '';
   for (;;) {
     try { return path.join(realpathSync(dir), rest); } catch { /* does not exist yet: try the parent */ }
+    // A link whose target is missing still points somewhere: a write through it would create that target.
+    try { if (hops < 16 && lstatSync(dir).isSymbolicLink()) return real(path.join(path.resolve(path.dirname(dir), readlinkSync(dir)), rest), hops + 1); } catch { /* not a link */ }
     if (dir === path.dirname(dir)) return path.resolve(p);
     rest = path.join(path.basename(dir), rest);
     dir = path.dirname(dir);
