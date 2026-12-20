@@ -47,7 +47,7 @@ The line (one node each on the graph):
 | Gates | ST | Atari 520ST | Scripted shell checks from project settings (lint, typecheck, tests, build). No model |
 | Security | Spectrum | ZX Spectrum 48K | Deterministic diff patterns first, then a model review. Pass, fail, or needs the user |
 | Tester | MSX | Talent MSX DPC-200 | Runs the tests, writes missing ones for the change |
-| Reviewer | Beeb | Acorn BBC Micro | Reviews the change against intent, criteria and past decisions; writes the guide |
+| Reviewer | CPC | Amstrad CPC 6128 | Reviews the change against intent, criteria and past decisions; writes the guide |
 | Shipper | Courier | US Robotics Courier modem | Pushes, opens or updates the PR, deploys, watches health, reverts; keeps open PRs healthy |
 | QA | Amiga | Amiga 500 | Report only. Checks each criterion in a browser with evidence and before/after screenshots |
 

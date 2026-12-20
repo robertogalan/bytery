@@ -329,7 +329,7 @@ V.settings = (id) => {
           <div class="field" style="grid-column:1/-1"><span class="lbl">Autonomy</span><div class="seg" data-seg><button aria-pressed="false">Ask at each stage</button><button aria-pressed="false">Ask before shipping</button><button aria-pressed="true">Ship low risk on its own</button><button aria-pressed="false">Full auto</button></div></div>
         </div>
       </section>
-      <section><h2>Review criteria</h2><p>Your rules, in plain words. Beeb checks every change against them, and each one appears on the Guardrails screen.</p>
+      <section><h2>Review criteria</h2><p>Your rules, in plain words. CPC checks every change against them, and each one appears on the Guardrails screen.</p>
         <div class="rows">${CRITERIA.map(c => `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><input class="input" value="${esc(c.text)}" aria-label="Criterion"><span class="muted num" style="font-size:12.5px">${c.hits} findings, ${c.fixed} fixed</span></div>`).join('')}</div>
         <div style="margin-top:10px"><button class="btn" data-act="toast" data-msg="Write the rule in plain words">${ico('plus')}Add a criterion</button></div>
       </section>

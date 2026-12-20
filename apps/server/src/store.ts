@@ -101,6 +101,13 @@ export function createStore(file: string, evalSeeds: EvalSeed[] = []) {
     for (const r of rows) ins.run(r.id, JSON.stringify(r));
   };
   seed('agents', DEFAULT_AGENTS);
+  // Who an agent is (name, machine, role) follows the code. Its soul, model and skills stay as the user left them.
+  for (const d of DEFAULT_AGENTS) {
+    const cur = get('agents', d.id);
+    if (!cur || (cur.name === d.name && cur.machine === d.machine && cur.role === d.role)) continue;
+    const heading = `# ${cur.name}, ${cur.role}`;
+    put('agents', { ...cur, name: d.name, machine: d.machine, role: d.role, hue: d.hue, line: d.line, soul: cur.soul.startsWith(heading) ? `# ${d.name}, ${d.role}${cur.soul.slice(heading.length)}` : cur.soul });
+  }
   seed('guardrails', GUARDRAIL_DEFS.map(g => ({ ...g, on: true, fired: 0, acted: 0, lastTs: null })));
   seed('skills', SUGGESTED_SKILLS);
   seed('autopilot', AUTOPILOT);

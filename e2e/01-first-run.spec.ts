@@ -37,6 +37,12 @@ test('create a project on a local repository, plan a task and run it to Done', a
   const card = page.locator('.col[data-col="Planned"] .card');
   await expect(card).toContainText('Add a streak counter to the header');
   await expect(page.locator('.toast').filter({ hasText: 'planned 1 task with' })).toBeVisible();
+  // Once there is work, the request box folds away to one button and comes back on demand.
+  await expect(page.getByLabel('Intent')).toHaveCount(0);
+  await page.getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByLabel('Intent')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Intent')).toHaveCount(0);
   // Empty columns fold to rails; the one with the card is open.
   await expect(page.locator('.col.rail')).toHaveCount(6);
 

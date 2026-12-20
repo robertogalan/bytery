@@ -35,7 +35,7 @@ h1{font-size:50px;line-height:1.1;max-width:20ch}
 .aside{margin-top:12px;max-width:62ch;color:var(--quiet)}
 .lede b{color:var(--ink);font-weight:500}
 .cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:26px}
-.btn{display:inline-flex;align-items:center;height:46px;padding:0 22px;border-radius:4px;font:500 16px/1 var(--sans);text-decoration:none;border:1px solid var(--line);color:var(--ink);transition:transform .15s var(--ease),background .15s,border-color .15s,color .15s}
+.btn{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 22px;border-radius:4px;font:500 16px/1 var(--sans);text-decoration:none;border:1px solid var(--line);color:var(--ink);transition:transform .15s var(--ease),background .15s,border-color .15s,color .15s}
 .btn:hover{border-color:var(--lime);color:var(--lime)}
 .btn:active{transform:scale(.97);opacity:1}
 .btn.main{background:var(--lime);border-color:var(--lime);color:var(--bg)}
@@ -125,3 +125,6 @@ footer span{margin-right:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}
   .line::after{display:none}
 }
+
+.gh{fill:currentColor;flex:none}
+.ghl{display:inline-flex;align-items:center;gap:7px}

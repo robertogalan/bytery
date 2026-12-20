@@ -67,6 +67,8 @@ export const Board = memo(function Board({ p }: { p: Project }) {
   const [intent, setIntent] = useState(''), [preset, setPreset] = useState('');
   const [drag, setDrag] = useState<string | null>(null), [over, setOver] = useState<Column | null>(null), [settled, setSettled] = useState<string | null>(null);
   const [opened, setOpened] = useState<Column[]>([]);
+  // The request box is open on an empty project. Once work exists it folds to one button, so a running board is all board.
+  const [asking, setAsking] = useState(false);
   const board = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), held = useRef<string | null>(null);
   const latest = useRef(tasks), refocus = useRef<{ id: string; from: Column } | null>(null);
   latest.current = tasks;
@@ -79,6 +81,8 @@ export const Board = memo(function Board({ p }: { p: Project }) {
     if (!text) { box.current?.focus(); throw new Error('Write what you want built first.'); }
     const made = await api.createTasks(p.id, text, preset || undefined);
     setIntent('');
+    setAsking(false);
+    (document.activeElement as HTMLElement | null)?.blur();
     toast(`${planner} planned ${count(made.length, 'task')} with ${count(made.reduce((n, t) => n + t.criteria.length, 0), 'acceptance criterion', 'acceptance criteria')}`);
   }
 
@@ -133,7 +137,10 @@ export const Board = memo(function Board({ p }: { p: Project }) {
   return (
     <div className="page wide">
       <ProjectHead p={p} tab="board" />
-      <form className="intent board-intent" onSubmit={e => e.preventDefault()}>
+      {tasks.length > 0 && !asking ? (
+        <div className="board-ask"><Btn onClick={() => { setAsking(true); requestAnimationFrame(() => box.current?.focus()); }}><Icon n="plus" />New request</Btn></div>
+      ) : (
+      <form className="intent board-intent" onSubmit={e => e.preventDefault()} onKeyDown={e => { if (e.key === 'Escape' && tasks.length) setAsking(false); }}>
         <textarea ref={box} rows={2} value={intent} onChange={e => setIntent(e.target.value)} placeholder="What do you want built? Say it in plain words." aria-label="Intent"
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form?.querySelector<HTMLButtonElement>('[type=submit]')?.click(); } }} />
         <div className="intent-bar">
@@ -142,9 +149,10 @@ export const Board = memo(function Board({ p }: { p: Project }) {
             {PRESETS.map(x => <option value={x.id} key={x.id}>{x.name}</option>)}
           </select>
           <span className="preset-info muted"><PresetStrip id={preset} /><span>{preset ? presetById(preset).out : `${planner} picks the preset from your words`}</span></span>
-          <span className="sp" /><Btn variant="primary" type="submit" onClick={plan} title="Ctrl Enter">Plan it</Btn>
+          <span className="sp" />{tasks.length > 0 && <Btn onClick={() => setAsking(false)}>Cancel</Btn>}<Btn variant="primary" type="submit" onClick={plan} title="Ctrl Enter">Plan it</Btn>
         </div>
       </form>
+      )}
       {tasks.length ? (
         <div className={cx('board', drag && 'is-dragging')} ref={board} style={{ gridTemplateColumns: COLUMNS.map((_, k) => wide(k) ? 'minmax(var(--col-min),var(--col-max))' : 'var(--rail)').join(' ') }}>
           {COLUMNS.map((c, k) => {

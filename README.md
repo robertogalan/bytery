@@ -57,7 +57,7 @@ Running it on a server, settings, updating and backups: [docs/INSTALL.md](docs/I
 | Gates | ST | Atari 520ST | Runs your lint, typecheck, test and build commands. No model |
 | Security | Spectrum | ZX Spectrum 48K | Deterministic diff patterns first, then a model review |
 | Tester | MSX | Talent MSX DPC-200 | Runs the tests and writes the missing ones |
-| Reviewer | Beeb | Acorn BBC Micro | Reviews against the intent and past decisions, writes the guide |
+| Reviewer | CPC | Amstrad CPC 6128 | Reviews against the intent and past decisions, writes the guide |
 | Shipper | Courier | US Robotics Courier modem | Opens the pull request, deploys, watches health, reverts |
 | QA | Amiga | Amiga 500 | Checks every criterion with evidence |
 | Chief of staff | C64 | Commodore 64 | Answers the crew first so fewer questions reach you |

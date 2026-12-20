@@ -681,3 +681,5 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
 .brand:hover{opacity:.82}
 .brand:active{transform:scale(.97)}
 .intent:has(textarea:hover):not(:focus-within){border-color:var(--faint)}
+
+.board-ask{margin:14px 0 2px}

@@ -17,12 +17,15 @@ STYLE = (
     "Square avatar icon. A single vintage machine on its own, centered, three-quarter front view from slightly above, "
     "filling about 80 percent of the frame. Clean stylized 3D illustration with soft studio shading, "
     "slightly chunky friendly proportions, faithful to the real hardware's shape, colors and key layout. "
-    "Only the keyboard or console unit itself: no monitor, no television, no separate screen, no cables to other devices. "
+    "{scope}"
     "{extra}"
     "Flat solid {bg} background, soft contact shadow under the machine. "
     "No text, no letters, no brand logos, no badges, no watermark, no border, no people, no face."
 )
 
+NO_SCREEN = "Only the keyboard or console unit itself: no monitor, no television, no separate screen, no cables to other devices. "
+# The one avatar that shows a screen, because he asked for it. Every other row uses NO_SCREEN.
+SCOPE = {"planner": "Its matching boxy beige monochrome monitor sits on top of the system unit, switched on, the screen glowing warm amber with a few rows of small blocky unreadable glyphs. No other devices, no cables to other devices. "}
 # id: (machine description, extra sentence, background)
 A = {
     "chief": ("Commodore 64 'breadbin' home computer: beige-brown case with dark brown keys and four wide function keys on the right", "", "warm mustard yellow"),
@@ -34,7 +37,7 @@ A = {
     "qa": ("Commodore Amiga 500: cream wedge-shaped keyboard computer with a numeric keypad and a floppy drive slot on its right side", "", "teal"),
     "gates": ("Atari 520ST: light grey wedge-shaped keyboard computer with a row of slanted diamond-shaped function keys along the top", "", "cool grey"),
     "explorer": ("TRS-80 Model 100 portable computer from 1983: a slim cream-white slab the size of a notebook with black keys", "Its small built-in LCD strip across the top is blank pale grey-green. ", "sandy khaki"),
-    "reviewer": ("Acorn BBC Micro Model B: cream case with black keys and a strip of bright red function keys along the top row", "", "oxblood maroon"),
+    "reviewer": ("Amstrad CPC 6128: long low charcoal-grey keyboard computer with pale grey keys and a built-in 3-inch floppy disk drive slot on its right side", "", "oxblood maroon"),
     "scribe": ("Amstrad CPC 464: long dark grey keyboard computer with a built-in cassette tape deck on its right side and red, green and blue colored keys among the grey ones", "", "olive green"),
     "designer": ("Tandy TRS-80 Color Computer 2: compact white keyboard computer with a ventilation grille across the top and a cartridge slot on its right side", "", "magenta pink"),
     "dispatcher": ("Commodore 128: wide flat light-beige computer with a full keyboard, a numeric keypad on the right and a top row of grey function keys", "", "indigo"),
@@ -55,7 +58,7 @@ def key():
 
 def prompt(i):
     machine, extra, bg = A[i]
-    return f"The machine: {machine}. " + STYLE.format(extra=extra, bg=bg)
+    return f"The machine: {machine}. " + STYLE.format(scope=SCOPE.get(i, NO_SCREEN), extra=extra, bg=bg)
 
 
 def gen(i, k):

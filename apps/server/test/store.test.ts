@@ -138,3 +138,16 @@ describe('growth', () => {
     store.close();
   });
 });
+
+describe('crew identity', () => {
+  it('follows the code after an update, and keeps the soul, model and skills the user set', () => {
+    const { dir, store } = open();
+    const now = DEFAULT_AGENTS.find(a => a.id === 'reviewer')!;
+    // What an older version stored, with the user's own edits on top.
+    store.put('agents', { ...now, name: 'Beeb', machine: 'Acorn BBC Micro', model: 'haiku', soul: '# Beeb, Reviewer\n\nMy own words.' });
+    store.close();
+    const again = createStore(path.join(dir, 'bytery.db'), []);
+    expect(again.get('agents', 'reviewer')).toMatchObject({ name: now.name, machine: now.machine, model: 'haiku', soul: `# ${now.name}, Reviewer\n\nMy own words.` });
+    again.close();
+  });
+});
