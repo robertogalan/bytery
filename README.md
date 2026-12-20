@@ -48,7 +48,6 @@ npm start
 Open http://127.0.0.1:4400.
 
 No Claude login at hand? `BYTERY_RUNNER=fake npm start` runs the whole interface with scripted agents.
-Or open the [demo](https://robertogalan.github.io/bytery/): a recorded run you can click through, with no server.
 
 Site: [bytery.com](https://bytery.com).
 

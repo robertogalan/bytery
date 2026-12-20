@@ -709,8 +709,9 @@ h1{font-family:var(--display);font-weight:400;letter-spacing:-.02em}
 .phead-text{flex:1;min-width:0}.phead-actions{display:flex;gap:8px;flex:none}
 .bell{position:relative}.bell.on{color:var(--warn)}
 .bell .badge{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--warn);color:var(--bg);font:700 10px/15px var(--font);text-align:center;animation:pop .4s var(--ease)}
-.nav a.new-project{margin-top:8px;justify-content:center;border-radius:20px;background:#c6f432;color:#15140f;font-weight:600}
-.nav a.new-project:hover,.nav a.new-project[aria-current=page]{background:#d4fa5a;color:#15140f;box-shadow:none}
+.nav a.new-project{margin-top:8px;justify-content:center;border-radius:20px;background:#c6f432;color:#000;font-weight:700}
+.nav a.new-project *,.nav a.new-project:hover *{color:#000;opacity:1}.nav a.new-project svg{stroke:#000;stroke-width:2.4}
+.nav a.new-project:hover,.nav a.new-project[aria-current=page]{background:#d4fa5a;color:#000;box-shadow:none}
 .needs{max-width:780px}.needs+.rows{margin-top:4px}
 .direction{max-width:780px}
 @media (max-width:700px){.set-row .set-label{width:auto}.row.rule{grid-template-columns:auto 1fr auto}.row.rule>.muted.small{display:none}.phead{flex-direction:column}}
@@ -731,3 +732,4 @@ h1{font-family:var(--display);font-weight:400;letter-spacing:-.02em}
 .side.folded .nav{padding-left:8px;padding-right:8px}
 .logo-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.logo-row .btn{cursor:pointer}
 @media (max-width:900px){.app.side-folded{grid-template-columns:minmax(0,1fr)}.side.folded .lbl{display:inline}.phead{flex-wrap:wrap}.phead-actions{width:100%}}
+.side .nav .lbl{font-size:inherit;font-weight:inherit;color:inherit}
