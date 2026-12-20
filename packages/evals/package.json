@@ -1,0 +1,9 @@
+{
+  "name": "@bytery/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "evals": "node src/cli.ts" },
+  "dependencies": { "@bytery/core": "*" }
+}

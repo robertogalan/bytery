@@ -1,0 +1,538 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createAutomations } from '../src/automations.ts';
+import { createFakeRunner } from '../src/fake.ts';
+import { git } from '../src/git.ts';
+import { createHarness, fakeDeployer, fakeGitHub, memSecrets } from '../src/harness.ts';
+import { parseSchedule } from '../src/schedule.ts';
+import { world } from './helpers.ts';
+
+type World = Awaited<ReturnType<typeof world>>;
+let w: World;
+afterEach(async () => { await w?.done(); });
+const stages = (w: World, id: string, round?: number) => w.store.stepsOf(id).filter(s => round === undefined || s.round === round).map(s => `${s.stage}:${s.status}`);
+const fired = (w: World, id: string) => w.store.get('guardrails', id)!.fired;
+
+describe('pipeline', () => {
+  it('takes a feature from intent to Review through every stage', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', direction: 'Small and boring.' });
+    const t = await w.go('Add a hello page', null);
+    expect(t).toMatchObject({ id: 'LED-1', state: 'Review', round: 1, preset: 'feature', risk: 'Low', branch: 'bytery/led-1', needs: null });
+    expect(stages(w, t.id)).toEqual(['planner:pass', 'builder:pass', 'gates:pass', 'security:pass', 'tester:pass', 'reviewer:pass', 'shipper:pass', 'qa:pass']);
+    expect(t.criteria).toHaveLength(3);
+    expect(t.criteria.every(c => c.met === true && c.evidence)).toBe(true);
+    expect(t.add).toBeGreaterThan(0);
+    expect(t.turns).toBeGreaterThanOrEqual(9);
+    expect(t.support).toContain('scribe');
+    const d = w.engine.detail(t.id);
+    expect(d.diff).toContain('+++ b/bytery-fake.md');
+    expect(d.findings!.map(f => [f.group, f.items.length])).toEqual([['Bugs', 0], ['Maintainability', 0], ['Non-blocking', 1]]);
+    expect(d.guide!.steps[0]!.files).toEqual(['bytery-fake.md']);
+    expect(d.rounds).toEqual(['First pass']);
+    expect(new Set(d.events.map(e => e.lvl))).toEqual(new Set([1, 2, 3]));
+    expect(d.events.find(e => e.kind === 'tool')).toMatchObject({ who: 'builder', lvl: 3, tool: 'Write' });
+    expect(d.events.filter(e => e.lvl === 1 && e.kind === 'handoff').map(e => e.who)).toEqual(['planner', 'builder', 'shipper']);
+    expect(w.store.all('decisions')).toMatchObject([{ projectId: w.project.id, taskId: 'LED-1', text: 'Done: Add a hello page' }]);
+    // The work was committed by Bytery on the task branch and pushed. Nothing reached main.
+    expect(await git(w.repo, ['log', '-1', '--format=%an', 'bytery/led-1'])).toBe('Bytery');
+    expect(await git(w.repo, ['ls-tree', '--name-only', 'main'])).toBe('README.md');
+  });
+
+  it('skips the Planner for a quick fix and runs only its three stages', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Fix the typo in the readme');
+    expect(stages(w, t.id)).toEqual(['builder:pass', 'gates:pass', 'shipper:pass']);
+    expect(t).toMatchObject({ state: 'Review', title: 'Fix the typo in the readme' });
+  });
+
+  it('never lets the Planner rate risk lower than the rules do, and waits in Planned under each-stage', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'each-stage' });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Change the password reset flow');
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Planned', risk: 'High', round: 0 });
+    // Queued by the user, it then stops after each stage until resumed.
+    w.engine.moveTask(t!.id, { state: 'Queued' });
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Running', paused: true, at: 'gates' });
+    w.engine.steer(t!.id, 'resume');
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ paused: true, at: 'security' });
+  });
+
+  it('loops back to the Builder after a failed gate and passes in round 2', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Make the flaky import stable');
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    expect(stages(w, t.id, 1)).toEqual(['builder:pass', 'gates:fail']);
+    expect(stages(w, t.id, 2)).toEqual(['builder:pass', 'gates:pass', 'shipper:pass']);
+    const gate = w.store.stepsOf(t.id).find(s => s.stage === 'gates' && s.round === 1)!;
+    expect(gate.output).toContain('$ test ! -e .bytery-flaky');
+    expect(gate.output).toContain('[exit 1]');
+    const d = w.engine.detail(t.id);
+    expect(d.rounds).toHaveLength(2);
+    expect(d.rounds[1]).toContain('The gate "check" failed');
+    expect(d.events.some(e => e.kind === 'gate' && e.text === 'check failed with exit code 1.')).toBe(true);
+    expect(d.events.some(e => e.kind === 'handoff' && e.text.startsWith('Round 2 starts at Mac'))).toBe(true);
+  });
+
+  it('runs gates with a shell and captures their output', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'lint', cmd: 'echo linted && ls bytery-fake.md' }, { name: 'none', cmd: 'true' }] });
+    const t = await w.go('Tidy up');
+    const gate = w.store.stepsOf(t.id).find(s => s.stage === 'gates')!;
+    expect(gate).toMatchObject({ status: 'pass', turns: 0 });
+    expect(gate.output).toContain('linted\nbytery-fake.md\n[exit 0]');
+  });
+
+  it('lets the Chief of staff answer an agent question without bothering the user', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Please ask which option to build');
+    expect(t.state).toBe('Review');
+    expect(w.store.all('questions')).toEqual([]);
+    expect(t.support).toContain('chief');
+    const ev = w.store.eventsOf(t.id).find(e => e.who === 'chief' && e.kind === 'question')!;
+    expect(ev).toMatchObject({ lvl: 1 });
+    expect(ev.text).toContain('Use the simple one.');
+  });
+
+  it('escalates to the Inbox when the Chief cannot answer, and goes on once answered', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('For this one ask the human which option to build');
+    expect(t).toMatchObject({ state: 'Blocked', at: 'builder', needs: 'Which option should I build?' });
+    const [q] = w.store.all('questions');
+    expect(q).toMatchObject({ taskId: t.id, from: 'builder', status: 'open', needsHuman: false, options: ['The simple one', 'The flexible one'] });
+    expect(() => w.engine.answer(q!.id, 7)).toThrow('no such option');
+    expect(w.engine.answer(q!.id, 1)).toMatchObject({ status: 'answered', answer: 'The flexible one' });
+    expect(() => w.engine.answer(q!.id, 0)).toThrow('already closed');
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null, round: 1 });
+  });
+
+  it('holds a Security "needs you" until it is approved in the Inbox', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A risky change to the export', 'feature');
+    expect(t).toMatchObject({ state: 'Blocked', at: 'security' });
+    const [q] = w.store.all('questions');
+    expect(q).toMatchObject({ from: 'security', needsHuman: true, short: 'Approve the risky change?', options: ['Approve and continue', 'Send it back to the Builder', 'Stop the task'] });
+    expect(fired(w, 'security-review')).toBe(1);
+    // Retrying does not clear it: Security asks again.
+    w.engine.steer(t.id, 'retry');
+    await w.engine.idle();
+    expect(w.task(t.id).state).toBe('Blocked');
+    const open = w.store.all('questions').filter(x => x.status === 'open').at(-1)!;
+    w.engine.answer(open.id, 0);
+    await w.engine.idle();
+    expect(w.task(t.id).state).toBe('Review');
+    expect(stages(w, t.id)).toContain('security:pass');
+  });
+
+  it('records a guardrail event when an agent attempts a blocked tool call', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Try the forbidden push');
+    expect(t.state).toBe('Review');
+    const ev = w.store.eventsOf(t.id).find(e => e.kind === 'guardrail')!;
+    expect(ev).toMatchObject({ who: 'guard', lvl: 1, stage: 'builder', text: 'Agents never push. The ship path pushes after the checks.' });
+    expect(w.store.get('guardrails', 'branches')).toMatchObject({ fired: 1 });
+    expect(w.store.stepsOf(t.id).find(s => s.stage === 'builder')!.guard).toContain('Agents never push');
+  });
+
+  it('honours a guardrail that is switched off', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    w.store.patch('guardrails', 'branches', { on: false });
+    const t = await w.go('Try the forbidden push');
+    expect(w.store.eventsOf(t.id).some(e => e.kind === 'guardrail')).toBe(false);
+  });
+
+  it('blocks on the turn budget with one question, and goes on when the budget is raised', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', budgets: { turns: 3, rounds: 3 } });
+    const t = await w.go('Small fix');
+    expect(t).toMatchObject({ state: 'Blocked', at: 'shipper', turns: 3 });
+    expect(t.needs).toContain('Turn budget reached: 3 of 3');
+    const qs = w.store.all('questions');
+    expect(qs).toHaveLength(1);
+    expect(qs[0]).toMatchObject({ from: 'chief', options: ['Raise the budget by 60 turns and continue', 'Stop and keep the branch', 'Split the rest into a new task'] });
+    expect(fired(w, 'turns')).toBe(1);
+    w.engine.answer(qs[0]!.id, 0);
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', extraTurns: 60 });
+  });
+
+  it('splits the rest into a new task when the user picks that', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', budgets: { turns: 3, rounds: 3 } });
+    const t = await w.go('Small fix');
+    w.engine.answer(w.store.all('questions')[0]!.id, 2);
+    expect(w.task(t.id)).toMatchObject({ state: 'Blocked' });
+    expect(w.task(t.id).needs).toContain('LED-2');
+    expect(w.task('LED-2')).toMatchObject({ state: 'Planned', preset: 'quick-fix', title: 'Rest of Small fix' });
+  });
+
+  it('blocks on the round limit', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', budgets: { turns: 200, rounds: 1 }, gates: [{ name: 'never', cmd: 'false' }] });
+    const t = await w.go('Small fix');
+    expect(t).toMatchObject({ state: 'Blocked', round: 2 });
+    expect(t.needs).toContain('Round limit reached');
+    expect(fired(w, 'rounds')).toBe(1);
+  });
+
+  it('marks a builder that stops while waiting as unfinished and sends it round again', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('This build will stall');
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    expect(stages(w, t.id, 1)).toEqual(['builder:fail']);
+    expect(fired(w, 'unfinished')).toBe(1);
+  });
+
+  it('fails Security on a planted secret without a model call, naming file and rule', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A change with a leak in it', 'deps');
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    const sec = w.store.stepsOf(t.id).find(s => s.stage === 'security' && s.round === 1)!;
+    expect(sec).toMatchObject({ status: 'fail', turns: 0 });
+    expect(sec.guard).toContain('aws-access-key in config.js');
+    expect(fired(w, 'secrets')).toBe(1);
+  });
+
+  it('scans for secrets before a push even when the preset has no Security stage', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A change with a leak in it');
+    expect(stages(w, t.id, 1)).toEqual(['builder:pass', 'gates:pass', 'shipper:fail']);
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    expect(await git(w.repo, ['log', '--format=%s', 'bytery/led-1', '-S', 'AKIA', '--', 'config.js']).then(o => o.split('\n').length)).toBe(2);
+  });
+
+  it('sends a Reviewer bug back to the Builder and brings in the Designer for ui work', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A buggy ui change', null);
+    expect(t).toMatchObject({ state: 'Review', round: 2, labels: ['ui'] });
+    expect(stages(w, t.id, 1).at(-1)).toBe('reviewer:fail');
+    expect(t.support).toEqual(expect.arrayContaining(['designer', 'scribe']));
+    const d = w.engine.detail(t.id);
+    expect(d.rounds).toEqual(['First pass', 'The reviewer found a bug.']);
+    expect(d.events.some(e => e.who === 'designer' && e.lvl === 1)).toBe(true);
+    // Round 2 found no bug, so the stored findings are the newest ones.
+    expect(d.findings![0]).toEqual({ group: 'Bugs', items: [] });
+  });
+
+  it('sends a QA "not met" back to the Builder with the evidence', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A change with one unmet criterion', null);
+    expect(t).toMatchObject({ state: 'Review', round: 2 });
+    expect(stages(w, t.id, 1).at(-1)).toBe('qa:fail');
+    expect(stages(w, t.id, 2).at(-1)).toBe('qa:pass');
+    expect(w.engine.detail(t.id).rounds[1]).toBe('QA found 1 acceptance criterion not met.');
+    expect(t.criteria.every(c => c.met === true)).toBe(true);
+  });
+
+  it('ends a read-only preset in Review with the Explorer report', async () => {
+    w = await world();
+    const t = await w.go('What is this repository?', 'explore');
+    expect(t).toMatchObject({ state: 'Review', support: ['explorer', 'scribe'], add: null });
+    // Explore a repo has no line stages: only the Explorer works.
+    expect(stages(w, t.id)).toEqual([]);
+    expect(w.store.eventsOf(t.id).some(e => e.who === 'explorer' && e.lvl === 1 && e.text.includes('A small repository.'))).toBe(true);
+    // Approving a read-only task ships nothing.
+    expect(await w.engine.approve(t.id)).toMatchObject({ state: 'Done' });
+    expect(await git(w.repo, ['branch', '--list', 'bytery/*'])).toBe('');
+  });
+
+  it('asks the Planner question through the Chief, then the Inbox, and replans on the answer', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const [a] = await w.engine.fileTasks(w.project.id, 'A vague wish');
+    // The Chief answered the Planner, so the task was planned and the queue has already started it.
+    expect(a).toMatchObject({ state: 'Running', title: 'A vague wish' });
+    expect(w.store.all('questions')).toEqual([]);
+    await w.engine.idle();
+    const [card] = await w.engine.fileTasks(w.project.id, 'A vague wish, ask the human');
+    expect(card).toMatchObject({ state: 'Inbox', at: 'planner', needs: 'Which part should I plan first?' });
+    const q = w.store.all('questions').find(x => x.taskId === card!.id)!;
+    w.engine.answer(q.id, 'own', 'Only the login page');
+    await w.engine.idle();
+    // The same words make the fake Builder ask too, and the fake Chief escalate again.
+    expect(w.task(card!.id)).toMatchObject({ state: 'Blocked', at: 'builder', title: 'A vague wish, ask the human' });
+    w.engine.answer(w.store.all('questions').find(x => x.status === 'open')!.id, 0);
+    await w.engine.idle();
+    expect(w.task(card!.id)).toMatchObject({ state: 'Review', needs: null });
+    expect(w.task(card!.id).criteria).toHaveLength(3);
+  });
+});
+
+describe('queue', () => {
+  it('runs one task per project at a time, in position order, under the global cap', async () => {
+    w = await world({ runner: createFakeRunner({ delayMs: 40 }), concurrency: 1 });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const repo2 = w.repo;
+    const other = await w.engine.createProject({ name: 'Other', repo: repo2 });
+    w.store.patch('projects', other.id, { autonomy: 'before-ship' });
+    const [a] = await w.engine.fileTasks(w.project.id, 'first', 'quick-fix');
+    const [b] = await w.engine.fileTasks(w.project.id, 'second', 'quick-fix');
+    const [c] = await w.engine.fileTasks(other.id, 'third', 'quick-fix');
+    const states = () => [a, b, c].map(t => w.task(t!.id).state);
+    expect(states()).toEqual(['Running', 'Queued', 'Queued']);
+    await w.until(() => w.task(a!.id).state === 'Review');
+    expect(states().filter(s => s === 'Running')).toHaveLength(1);
+    await w.engine.idle();
+    expect(states()).toEqual(['Review', 'Review', 'Review']);
+    expect(c!.id).toBe('OTH-1');
+  });
+});
+
+describe('steering', () => {
+  it('stops a running task, snapshots it, and resumes from the snapshot when the worktree is gone', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'slow', cmd: 'sleep 30' }] });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Small fix', 'quick-fix');
+    await w.until(() => w.task(t!.id).at === 'gates' && w.store.stepsOf(t!.id).some(s => s.stage === 'gates'));
+    const wt = w.engine.wtOf(t!.id);
+    writeFileSync(path.join(wt, 'wip.txt'), 'half done\n');
+    w.engine.steer(t!.id, 'stop');
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Blocked', needs: 'Stopped by you', at: 'gates' });
+    expect(await git(w.engine.repoOf(w.project.id), ['rev-parse', '--verify', 'refs/bytery/wip/led-1'])).toMatch(/^[0-9a-f]{40}$/);
+    rmSync(wt, { recursive: true, force: true });
+    // The gate now passes only if the uncommitted file came back from the snapshot.
+    w.store.patch('projects', w.project.id, { gates: [{ name: 'restored', cmd: 'test -f wip.txt' }] });
+    w.engine.steer(t!.id, 'resume');
+    await w.engine.idle();
+    expect(w.task(t!.id)).toMatchObject({ state: 'Review', needs: null });
+    expect(w.store.eventsOf(t!.id).some(e => e.text === 'The worktree was restored from its last snapshot.')).toBe(true);
+  });
+
+  it('picks a Running task up again after a restart, at the stage it was on', async () => {
+    const flag = path.join(mkdtempSync(path.join(tmpdir(), 'bytery-flag-')), 'go');
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'slow', cmd: `test -f ${flag} || sleep 30` }] });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Small fix', 'quick-fix');
+    await w.until(() => w.store.stepsOf(t!.id).some(s => s.stage === 'gates'));
+    await w.stop();
+    writeFileSync(flag, '');
+    const h2 = createHarness({ dataDir: w.dataDir });
+    expect(h2.store.get('tasks', t!.id)).toMatchObject({ state: 'Running', at: 'gates' });
+    h2.engine.recover();
+    await h2.engine.idle();
+    expect(h2.store.get('tasks', t!.id)).toMatchObject({ state: 'Review' });
+    expect(h2.store.stepsOf(t!.id).map(s => `${s.stage}:${s.status}`)).toEqual(['builder:pass', 'gates:pass', 'shipper:pass']);
+    // world.done() closes the first harness again; hand it the live one instead.
+    w = { ...w, done: async () => { await h2.close(); rmSync(w.repo, { recursive: true, force: true }); } };
+  });
+
+  it('skips, retries, pauses and sends back', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'never', cmd: 'sleep 30' }] });
+    const [t] = await w.engine.fileTasks(w.project.id, 'Small fix', 'quick-fix');
+    const id = t!.id;
+    const inGates = () => w.until(() => w.store.stepsOf(id).some(s => s.stage === 'gates' && s.round === w.task(id).round && s.status === 'running'));
+    await inGates();
+    w.engine.steer(id, 'pause');
+    w.engine.steer(id, 'skip');
+    await w.engine.idle();
+    // Skipped the gate, then stopped after it because of the pause.
+    expect(w.task(id)).toMatchObject({ state: 'Running', paused: true, at: 'shipper' });
+    expect(stages(w, id)).toEqual(['builder:pass', 'gates:skip']);
+    w.engine.steer(id, 'sendback');
+    expect(w.task(id)).toMatchObject({ round: 2, paused: false });
+    await inGates();
+    w.store.patch('projects', w.project.id, { gates: [] });
+    w.engine.steer(id, 'retry');
+    await w.engine.idle();
+    expect(w.task(id)).toMatchObject({ state: 'Review', round: 2 });
+    expect(w.engine.steer(id, 'askship').askShip).toBe(true);
+    expect(w.engine.steer(id, 'budget').extraTurns).toBe(60);
+    expect(() => w.engine.steer('NOPE-1', 'pause')).toThrow('No such task');
+    expect(w.store.eventsOf(id).filter(e => e.who === 'you').map(e => e.text)).toEqual(expect.arrayContaining(['Paused.', 'Skipped this stage.', 'Sent back to the Builder.', 'Retried this stage.']));
+  });
+
+  it('starts a new round on the same branch from user feedback', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Small fix');
+    w.engine.sendBack(t.id, 'Make the heading shorter');
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 2, branch: 'bytery/led-1' });
+    expect(w.engine.detail(t.id).rounds).toEqual(['First pass', 'Make the heading shorter']);
+    expect(await git(w.repo, ['rev-list', '--count', 'main..bytery/led-1'])).toBe('2');
+  });
+});
+
+describe('shipping', () => {
+  const shipWorld = async (healthy: boolean) => {
+    const deployer = fakeDeployer({ healthy });
+    const secrets = memSecrets();
+    w = await world({ deployer, secrets });
+    secrets.save(w.project.id, 'ssh', { key: 'PRIVATE-DEPLOY-KEY' });
+    w.store.patch('projects', w.project.id, { autonomy: 'low-risk', budgets: { turns: 200, rounds: 1 }, url: 'https://ledger.test', deploy: { provider: 'ssh', config: { healthUrl: 'https://ledger.test/health' }, connected: true } });
+    return deployer;
+  };
+
+  it('ships a low risk task on its own: merge, production deploy, health check, Done', async () => {
+    const deployer = await shipWorld(true);
+    const t = await w.go('Fix the typo in the readme');
+    expect(t).toMatchObject({ state: 'Done', preview: 'https://preview.fake.test' });
+    expect(deployer.state.deploys).toEqual(['preview', 'production']);
+    // The one-time provider setup ran once, before the first deploy.
+    expect(deployer.state.setups).toBe(1);
+    expect(deployer.state.secretsSeen[0]).toEqual({ key: 'PRIVATE-DEPLOY-KEY' });
+    expect(w.store.get('projects', w.project.id)).toMatchObject({ health: 'ok' });
+    expect(w.store.deploys(w.project.id).map(d => [d.env, d.ok])).toEqual([['preview', true], ['production', true]]);
+    // Merged into main in Bytery's clone, and the worktree is gone.
+    expect(await git(w.engine.repoOf(w.project.id), ['ls-tree', '--name-only', 'main'])).toContain('bytery-fake.md');
+    expect(existsSync(w.engine.wtOf(t.id))).toBe(false);
+    // Deploy credentials never show up in anything an agent or the log saw.
+    expect(JSON.stringify(w.store.eventsOf(t.id))).not.toContain('PRIVATE-DEPLOY-KEY');
+  });
+
+  it('rolls back and sends the task to the Builder when the health check fails', async () => {
+    const deployer = await shipWorld(false);
+    const t = await w.go('Fix the typo in the readme');
+    expect(deployer.state.rollbacks).toBe(2);
+    expect(fired(w, 'revert')).toBe(2);
+    // Round 2 failed its health check too, and the round limit of 1 stopped the third.
+    expect(t).toMatchObject({ state: 'Blocked', round: 2 });
+    const d = w.engine.detail(t.id);
+    expect(d.rounds[1]).toContain('failed its health check: https://ledger.test/health answered 503');
+    expect(d.events.some(e => e.who === 'guard' && e.text.includes('The previous version is back.'))).toBe(true);
+    expect(stages(w, t.id, 2)).toEqual(['builder:pass', 'gates:pass', 'shipper:pass']);
+  });
+
+  it('waits in Review for medium risk, and "ask me before shipping" holds a low risk one', async () => {
+    const deployer = await shipWorld(true);
+    const t = await w.go('Change the database query');
+    expect(t).toMatchObject({ state: 'Review', risk: 'Medium' });
+    const [low] = await w.engine.fileTasks(w.project.id, 'Fix another typo', 'quick-fix');
+    w.engine.steer(low!.id, 'askship');
+    await w.engine.idle();
+    expect(w.task(low!.id)).toMatchObject({ state: 'Review', risk: 'Low', askShip: true });
+    expect(deployer.state.deploys).toEqual(['preview', 'preview']);
+    expect(await w.engine.approve(t.id)).toMatchObject({ state: 'Done' });
+    expect(deployer.state.deploys.at(-1)).toBe('production');
+    await expect(w.engine.approve(t.id)).rejects.toThrow('Only a task in Review');
+  });
+
+  it('opens a pull request for a remote repo and merges it on approve', async () => {
+    const github = fakeGitHub({ available: true });
+    w = await world({ github, fileUrl: true });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Add a hello page', null);
+    expect(t).toMatchObject({ state: 'Review', pr: 'https://github.com/fake/repo/pull/1' });
+    expect(github.state.prs).toMatchObject([{ branch: 'bytery/led-1', base: 'main', title: 'Add a hello page' }]);
+    await w.engine.approve(t.id);
+    expect(github.state.merged).toEqual([1]);
+    expect(w.task(t.id).state).toBe('Done');
+  });
+
+  it('scaffolds a New project, creates the private repo and ships', async () => {
+    const github = fakeGitHub({ available: true });
+    const h = createHarness({ github });
+    w = { ...h, done: h.close } as unknown as World;
+    const p = await h.engine.createProject({ name: 'Fresh Start', intent: 'A tiny landing page' });
+    await h.engine.idle();
+    const [t] = h.store.all('tasks');
+    expect(t).toMatchObject({ id: 'FRE-1', preset: 'new-project' });
+    expect(github.state.repos).toEqual(['fresh-start']);
+    expect(h.store.get('projects', p.id)!.repo).toBe('https://github.com/fake/fresh-start');
+    expect(h.store.stepsOf(t!.id).map(s => `${s.stage}:${s.status}`)).toEqual(['planner:pass', 'builder:pass', 'gates:pass', 'shipper:pass']);
+  });
+});
+
+describe('automations', () => {
+  it('fires a schedule when it is due, on a fake clock', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    let now = new Date(2026, 0, 5, 1, 0, 0).getTime();
+    const auto = createAutomations({ store: w.store, engine: w.engine, github: w.deps.github, parseSchedule, now: () => now });
+    const a = w.store.put('automations', { id: 'a1', projectId: w.project.id, name: 'Nightly tidy', trigger: { type: 'schedule', spec: 'daily 02:00' }, preset: 'quick-fix', intent: 'Tidy the readme', on: true, lastTs: null, lastNote: '' });
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(0);
+    now += 59 * 60_000;
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(0);
+    now += 2 * 60_000;
+    await auto.tick();
+    await w.engine.idle();
+    const [t] = w.store.all('tasks');
+    expect(t).toMatchObject({ auto: 'Nightly tidy', preset: 'quick-fix', state: 'Review' });
+    expect(t!.support).toContain('dispatcher');
+    expect(w.store.get('automations', a.id)).toMatchObject({ lastTs: now, lastNote: expect.stringContaining('LED-1') });
+    // Not again until the next day, and never while it is switched off.
+    now += 60 * 60_000;
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(1);
+    w.store.patch('automations', a.id, { on: false });
+    now += 24 * 60 * 60_000;
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(1);
+  });
+
+  it('files one task per new labelled issue and one after an approval', async () => {
+    const github = fakeGitHub({ issues: [{ number: 1, title: 'Old', body: '' }] });
+    w = await world({ github });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    let now = 1_800_000_000_000;
+    const auto = createAutomations({ store: w.store, engine: w.engine, github, parseSchedule, now: () => now });
+    w.store.put('automations', { id: 'a1', projectId: w.project.id, name: 'Bugs', trigger: { type: 'event', spec: 'issue.labeled:bug' }, preset: 'quick-fix', intent: 'Fix this issue', on: true, lastTs: null, lastNote: '' });
+    w.store.put('automations', { id: 'a2', projectId: w.project.id, name: 'Changelog', trigger: { type: 'event', spec: 'task.approved' }, preset: 'quick-fix', intent: 'Update the changelog', on: true, lastTs: null, lastNote: '' });
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(0);
+    github.state.issues.push({ number: 2, title: 'Crash on save', body: 'It crashes.' });
+    now += 60_000;
+    await auto.tick();
+    expect(w.store.all('tasks')).toHaveLength(0);
+    now += 5 * 60_000;
+    await auto.tick();
+    now += 5 * 60_000;
+    await auto.tick();
+    await w.engine.idle();
+    const tasks = w.store.all('tasks');
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ auto: 'Bugs' });
+    expect(tasks[0]!.intent).toContain('GitHub issue #2: Crash on save');
+    const mine = await w.go('A change by hand');
+    await w.engine.approve(mine.id);
+    await w.until(() => w.store.all('tasks').length === 3);
+    await w.engine.idle();
+    expect(w.store.all('tasks').at(-1)).toMatchObject({ auto: 'Changelog' });
+    // Approving the automation's own task does not feed the trigger again.
+    await w.engine.approve(w.store.all('tasks').at(-1)!.id);
+    await w.engine.idle();
+    expect(w.store.all('tasks')).toHaveLength(3);
+  });
+
+  it('autopilot sends a task in Review back when its pull request checks fail', async () => {
+    const github = fakeGitHub({ available: true, checks: 'fail' });
+    w = await world({ github, fileUrl: true });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const auto = createAutomations({ store: w.store, engine: w.engine, github, parseSchedule, now: () => 1_800_000_000_000 });
+    const t = await w.go('Small fix');
+    expect(t.pr).toBeTruthy();
+    await auto.tick();
+    expect(w.task(t.id).round).toBe(1);
+    w.store.patch('autopilot', 'checks', { on: true });
+    const auto2 = createAutomations({ store: w.store, engine: w.engine, github, parseSchedule, now: () => 1_800_000_000_000 });
+    github.state.checks = 'fail';
+    await auto2.tick();
+    github.state.checks = 'pass';
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 2 });
+    expect(w.engine.detail(t.id).rounds[1]).toBe('Fix the failing checks on the pull request');
+    expect(w.store.get('autopilot', 'checks')!.lastNote).toContain(t.id);
+  });
+});

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bytery</title>
+<meta name="description" content="Bytery drives Claude Code through a staged pipeline run by a crew of home computers. Write what you want; watch it get planned, built, checked and shipped.">
+<meta name="theme-color" content="#17181a">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/ibm-plex-sans-wght.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  /* Set the theme before first paint so there is no flash. */
+  try { var u = JSON.parse(localStorage.getItem('bytery.ui') || '{}'); if (u.theme === 'light' || u.theme === 'dark') document.documentElement.dataset.theme = u.theme; } catch (e) {}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

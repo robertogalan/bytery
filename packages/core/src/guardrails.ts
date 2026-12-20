@@ -100,6 +100,7 @@ const PATTERN_RULES: [string, RegExp][] = [
   ['eval', /(^|[^.\w])(eval|new\s+Function)\s*\(/],
   ['unsafe-deserialization', /\bpickle\.loads?\s*\(|\byaml\.load\s*\((?![^)]*Loader\s*=\s*yaml\.SafeLoader)|\bunserialize\s*\(/],
   ['unescaped-output', /dangerouslySetInnerHTML|\|\s*safe\b|\bv-html\s*=|\.innerHTML\s*=(?!\s*['"`]\s*['"`])/],
+  ['sql-injection', /\b(query|execute|exec|raw|prepare)\s*\(\s*(`[^`]*\b(select|insert|update|delete)\b[^`]*\$\{|f['"][^'"]*\b(select|insert|update|delete)\b[^'"]*\{|['"][^'"]*\b(select|insert|update|delete)\b[^)]*['"]\s*(\+|%\s))/i],
   ['destructive-sql', /\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE?)\b|\bDELETE\s+FROM\s+\w+\s*(;|['"`]|$)/i],
 ];
 

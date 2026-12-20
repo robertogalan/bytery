@@ -1,0 +1,82 @@
+/** Small pure helpers shared by the views. */
+import { STAGES, presetById } from './core.ts';
+import type { Agent, AgentId, Automation, Model, StageId, Step, StepStatus, Task, Who } from './core.ts';
+
+export type NodeStatus = StepStatus | 'prev';
+export const VERB = ['', 'Headlines', 'Key exchanges', 'Full'] as const;
+export const MODEL_NAME: Record<Model, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', none: 'No model' };
+export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const asset = (path: string) => import.meta.env.BASE_URL + path;
+
+export const fmtSecs = (s: number) => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`;
+const two = (n: number) => String(n).padStart(2, '0');
+export const clock = (ts: number) => { const d = new Date(ts); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const shortDate = (ts: number) => { const d = new Date(ts); return `${MONTH[d.getMonth()]} ${two(d.getDate())}`; };
+const dayStart = (ts: number) => new Date(ts).setHours(0, 0, 0, 0);
+export const isToday = (ts: number) => dayStart(ts) === dayStart(Date.now());
+/** "Today 14:31", "Yesterday", "4 days ago", "Mar 02", or "Never". */
+export function when(ts: number | null): string {
+  if (ts == null) return 'Never';
+  const days = Math.round((dayStart(Date.now()) - dayStart(ts)) / 86400000);
+  if (days <= 0) return `Today ${clock(ts)}`;
+  if (days === 1) return 'Yesterday';
+  return days < 60 ? `${days} days ago` : shortDate(ts);
+}
+/** Feed timestamp: the clock for today, the date for anything older. */
+export const feedTime = (ts: number) => isToday(ts) ? clock(ts) : shortDate(ts);
+
+export const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
+
+/* ---------- agents ---------- */
+const cache = new WeakMap<Agent[], Record<string, Agent>>();
+export function agentMap(agents: Agent[]): Record<string, Agent> {
+  let m = cache.get(agents);
+  if (!m) { m = Object.fromEntries(agents.map(a => [a.id, a])); cache.set(agents, m); }
+  return m;
+}
+export const roleOf = (a: Agent | undefined, id: AgentId) => id === 'gates' ? 'Scripted checks' : a?.role ?? id;
+export const whoName = (w: Who, ag: Record<string, Agent>) => w === 'guard' ? 'Guardrail' : w === 'you' ? 'You' : w === 'system' ? 'Bytery' : ag[w]?.name ?? w;
+
+/* ---------- runs ---------- */
+/** Rounds that have something to show, oldest first. */
+export function roundsOf(task: Task, steps: Step[]): number[] {
+  const set = new Set(steps.map(s => s.round));
+  if (task.round > 0) set.add(task.round);
+  if (!set.size) set.add(1);
+  return [...set].sort((a, b) => a - b);
+}
+export function statusOf(task: Task, steps: Step[], round: number, stage: StageId): NodeStatus {
+  const s = steps.find(x => x.round === round && x.stage === stage);
+  if (s) return s.status;
+  // The task can be handed to a stage a moment before that stage's step row exists.
+  if (task.state === 'Running' && task.at === stage && round === Math.max(1, task.round)) return 'running';
+  const runs = presetById(task.preset).runs;
+  if (!runs.includes(stage)) return 'skip';
+  // A loop-back restarts at the Builder, so anything before it keeps its result from the first round.
+  if (round > 1 && runs.includes('builder') && STAGES.indexOf(stage) < STAGES.indexOf('builder')) return 'prev';
+  return 'pending';
+}
+export const stripClass = (st: NodeStatus) => st === 'pass' || st === 'prev' ? 'done' : st === 'running' ? 'now' : st === 'fail' ? 'fail' : st === 'skip' ? 'skip' : '';
+export const criteriaMet = (t: Task) => t.criteria.filter(c => c.met === true).length;
+export const prLabel = (pr: string) => { const m = pr.match(/(\d+)\/?$/); return /^https?:/.test(pr) && m ? `#${m[1]}` : pr; };
+export const asUrl = (u: string) => /^https?:\/\//.test(u) ? u : `https://${u}`;
+
+/* ---------- automations ---------- */
+const DAYS: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+export function triggerText(t: Automation['trigger']): string {
+  const p = t.spec.trim().split(/\s+/);
+  if (t.type === 'schedule') {
+    if (p[0] === 'daily') return `Every day at ${p[1] ?? '00:00'}`;
+    if (p[0] === 'weekly') return `Every ${DAYS[p[1] ?? ''] ?? p[1]} at ${p[2] ?? '00:00'}`;
+    return t.spec;
+  }
+  if (t.spec === 'task.approved') return 'When a task is approved';
+  const m = t.spec.match(/^issue\.labeled:(.+)$/);
+  return m ? `When a GitHub issue is labelled "${m[1]}"` : `On ${t.spec}`;
+}

@@ -245,17 +245,19 @@ A static build of the web app that replays recorded runs from event-log files wi
 
 ## 12. Stack
 
-- TypeScript, pnpm monorepo.
-- `apps/web`: React, Vite, Tailwind, React Flow for the graph, dnd-kit for the board, a client store fed by the WebSocket.
-- `apps/server`: Node with Fastify, Zod, WebSocket.
-- `apps/worker`: claims runs, creates the worktree, spawns Claude Code headless with the agent's soul, contract, hooks and tools, streams events back.
-- `packages/core`: pipeline engine, presets, contracts, guardrails, shared types.
-- `packages/evals`: fixtures, scorers, runner.
-- Storage: SQLite with Drizzle.
+As built. `docs/ARCHITECTURE.md` has the layout, the HTTP API and the engine rules.
+
+- TypeScript everywhere, npm workspaces. Node 24+ runs the server's `.ts` files directly, so the server has no build step.
+- `packages/core`: shared types, the crew roster, presets, reply contracts (Zod), guardrail checks and the Claude Code hook script.
+- `packages/evals`: fixtures, scorers, CLI.
+- `apps/server`: Node with Fastify and a WebSocket. SQLite through Node's built-in `node:sqlite`. The pipeline engine and the runner live here, in process, behind a concurrency cap.
+- `apps/web`: React and Vite. Hand-written stylesheet, SVG pipeline graph, native drag and drop, a small external store fed by the WebSocket. Also builds as a static demo that replays a recording.
+- Left out on purpose, to keep the code small: pnpm, Drizzle, Tailwind, React Flow, dnd-kit, a separate worker process. Each was replaced by something already in the platform or already written for the mockup.
 - Isolation: plain git worktrees in v1. Containers later if needed.
 - Access: local mode binds to 127.0.0.1 with no login. Server mode has one password and HTTPS behind a reverse proxy.
-- Tests: Vitest and Playwright.
+- Tests: Vitest (unit, API, engine on a fake runner) and Playwright (browser flows).
 - Claude only in v1. The runner sits behind an interface so another engine can be added later.
+- Type: IBM Plex Sans for the interface, IBM Plex Mono for ids, code and output, Departure Mono (a pixel font) for the wordmark and agent names.
 
 ## 13. Out of scope for v1
 
