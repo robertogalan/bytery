@@ -1,5 +1,5 @@
 /** The shell around the screens: levels, palette, theme, saved edits, the route transition, errors and the phone layout. */
-import { SCREENS, expect, newProject, newTask, open, test, waitState } from './helpers.ts';
+import { SCREENS, projectTabs, expect, newProject, newTask, open, test, waitState } from './helpers.ts';
 import type { APIRequestContext } from '@playwright/test';
 
 /** One finished run and one waiting in Review, shared by the tests below. */
@@ -31,7 +31,7 @@ test('the level control changes the transcript, and only shows where it applies'
 
   await open(page, '/activity');
   await expect(levels).toBeVisible();
-  for (const route of ['/dashboard', '/crew', '/guardrails', `/p/${project}`]) {
+  for (const route of ['/dashboard', '/settings/crew', '/settings/guardrails', `/p/${project}`]) {
     await open(page, route);
     await expect(levels).toHaveCount(0);
   }
@@ -70,7 +70,7 @@ test('the palette goes to a screen, keeps the focus inside and hands it back', a
   await input.fill('guard');
   await expect(page.getByRole('option').first()).toHaveText(/Guardrails/);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/guardrails$/);
+  await expect(page).toHaveURL(/#\/settings\/guardrails$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Guardrails');
   await page.keyboard.press('Control+k');
   await input.fill(done);
@@ -105,7 +105,7 @@ test('the theme survives a reload', async ({ page }) => {
 
 test('a crew soul edit survives a reload', async ({ page }) => {
   const mark = `Keep it short. ${Date.now()}`;
-  await open(page, '/crew');
+  await open(page, '/settings/crew');
   await page.getByRole('group', { name: 'Agents' }).getByRole('button', { name: /Mac/ }).click();
   const soul = page.getByLabel('soul.md');
   await soul.fill(`${await soul.inputValue()}\n${mark}`);
@@ -117,7 +117,7 @@ test('a crew soul edit survives a reload', async ({ page }) => {
 });
 
 test('a guardrail switch survives a reload', async ({ page }) => {
-  await open(page, '/guardrails');
+  await open(page, '/settings/guardrails');
   const sw = page.getByRole('switch', { name: 'Diff patterns' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await sw.click();
@@ -130,25 +130,39 @@ test('a guardrail switch survives a reload', async ({ page }) => {
 });
 
 test('deploy forms come from the server, and the autopilot switches work', async ({ page }) => {
-  await open(page, `/p/${project}/settings`);
+  await open(page, `/settings/p/${project}/general`);
   const picker = page.getByRole('group', { name: 'Deploy provider' });
   await expect(picker.getByRole('button', { name: /Netlify/ })).toBeDisabled();
   await expect(picker.getByRole('button', { name: /Netlify/ })).toContainText('Planned');
   await expect(picker.getByRole('button', { name: /AWS/ })).toContainText('Not yet tested against a live account');
   await picker.getByRole('button', { name: /Linux server/ }).click();
-  // The field names are the server's: deployCommand and privateKey, not the old hardcoded ones.
+  // The field names are the server's. A project holds the plain ones only: the key is not asked for here.
   await expect(page.locator('#pf-deployCommand')).toBeVisible();
-  await expect(page.locator('textarea#pf-privateKey')).toBeVisible();
+  await expect(page.locator('#pf-privateKey')).toHaveCount(0);
   await page.getByLabel('Host').fill('local');
   const patch = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/api/projects/'));
-  const put = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/secrets'));
-  await page.locator('#pf-privateKey').fill('not a real key');
-  await page.getByRole('button', { name: /^Save and connect/ }).click();
+  await page.locator('.prov-detail').getByRole('button', { name: 'Save', exact: true }).click();
   expect((await patch).postDataJSON().deploy.config).toEqual({ host: 'local' });
+
+  // The connection is stored once, for every project.
+  await open(page, '/settings/deploy');
+  await picker.getByRole('button', { name: /Linux server/ }).click();
+  const put = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/api/secrets'));
+  await page.locator('textarea#sf-privateKey').fill('not a real key');
+  await page.getByRole('button', { name: /^Save and connect/ }).click();
   expect((await put).postDataJSON()).toEqual({ provider: 'ssh', values: { privateKey: 'not a real key' } });
   await expect(page.locator('.prov-head')).toContainText('Connected');
 
-  await open(page, `/p/${project}/automations`);
+  // One project can leave out an optional stage; the required ones cannot be switched.
+  await open(page, `/settings/p/${project}/rules`);
+  await expect(page.getByRole('switch', { name: /^Builder on / })).toBeDisabled();
+  const qa = page.getByRole('switch', { name: /^QA on / });
+  await qa.click();
+  await expect(qa).toHaveAttribute('aria-checked', 'false');
+  await qa.click();
+  await expect(qa).toHaveAttribute('aria-checked', 'true');
+
+  await open(page, `/settings/p/${project}/automations`);
   const pilot = page.getByRole('switch', { name: 'Resolve merge conflicts' });
   const was = await pilot.getAttribute('aria-checked');
   await pilot.click();
@@ -161,7 +175,7 @@ test('the route transition runs and never leaves the view hidden', async ({ page
   await open(page, '/dashboard');
   // One navigation: the view cross-fades for about 180 ms through a view transition.
   const ran = await page.evaluate(async () => {
-    location.hash = '#/inbox';
+    location.hash = '#/activity';
     await new Promise(r => setTimeout(r, 60));
     return document.getAnimations().filter(a => (a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')).map(a => `${(a as CSSAnimation).animationName}:${a.effect?.getComputedTiming().duration}`);
   });
@@ -169,7 +183,7 @@ test('the route transition runs and never leaves the view hidden', async ({ page
 
   // Ten navigations in half a second: it ends on the last one, fully visible, with nothing still animating.
   await page.evaluate(async () => {
-    for (const h of ['activity', 'crew', 'guardrails', 'evals', 'stats', 'dashboard', 'inbox', 'activity', 'evals', 'guardrails']) {
+    for (const h of ['activity', 'settings/crew', 'settings/guardrails', 'settings/evals', 'stats', 'dashboard', 'new', 'activity', 'settings/evals', 'settings/guardrails']) {
       location.hash = `#/${h}`;
       await new Promise(r => setTimeout(r, 50));
     }
@@ -181,8 +195,8 @@ test('the route transition runs and never leaves the view hidden', async ({ page
   })).toEqual({ opacity: '1', filter: 'none', pending: 0, shown: true });
   // Input is never blocked: a link clicked in the middle of a transition still works.
   await page.evaluate(() => { location.hash = '#/stats'; });
-  await page.getByRole('link', { name: 'Inbox' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+  await page.getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity');
 });
 
 test('reduced motion removes movement and blur', async ({ page }) => {
@@ -197,7 +211,7 @@ test('reduced motion removes movement and blur', async ({ page }) => {
         if (frames.some(k => ['transform', 'filter', 'offsetDistance', 'translate', 'scale'].some(p => p in k && k[p] !== 'none'))) seen.add((a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty ?? 'script');
       }
     };
-    for (const h of ['#/inbox', '#/activity', '#/guardrails', '#/dashboard']) {
+    for (const h of ['#/new', '#/activity', '#/settings/guardrails', '#/dashboard']) {
       location.hash = h;
       for (let i = 0; i < 6; i++) { await new Promise(r => setTimeout(r, 30)); sample(); }
     }
@@ -209,7 +223,7 @@ test('reduced motion removes movement and blur', async ({ page }) => {
 });
 
 test('no screen logs an error', async ({ page, errors }) => {
-  for (const route of [...SCREENS, `/p/${project}`, `/p/${project}/docs`, `/p/${project}/automations`, `/p/${project}/settings`, `/run/${done}`, `/run/${review}`]) {
+  for (const route of [...SCREENS, `/p/${project}`, ...projectTabs(project), `/run/${done}`, `/run/${review}`]) {
     await open(page, route);
     await expect(page.locator('.view')).not.toContainText(/undefined|NaN/);
     expect(errors, `errors on ${route}`).toEqual([]);
@@ -225,7 +239,7 @@ test('no screen logs an error', async ({ page, errors }) => {
 
 test('a phone has no sideways overflow on any screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const route of [...SCREENS, `/p/${project}`, `/p/${project}/docs`, `/p/${project}/automations`, `/p/${project}/settings`, `/run/${done}`]) {
+  for (const route of [...SCREENS, `/p/${project}`, ...projectTabs(project), `/run/${done}`]) {
     await open(page, route);
     const over = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - innerWidth, view: document.querySelector('.view')!.scrollWidth - document.querySelector('.view')!.clientWidth }));
     expect(over, `sideways overflow on ${route}`).toEqual({ page: 0, view: 0 });
@@ -235,7 +249,7 @@ test('a phone has no sideways overflow on any screen', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
   await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await page.getByRole('link', { name: 'Guardrails' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Guardrails');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Activity');
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
 });

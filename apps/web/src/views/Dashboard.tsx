@@ -6,6 +6,7 @@ import { count, cx, isToday, rendered, snoozeText, tomorrowNine } from '../lib.t
 import { providerName, useProviders } from '../providers.tsx';
 import { useFlip, useFresh } from '../components/hooks.ts';
 import { Avatar, Btn, DiffN, Icon, Logo, PageHead, Strip, Tick, useAgents } from '../components/ui.tsx';
+import { QuestionCard } from '../components/Question.tsx';
 
 const HEALTH = { ok: ['ok', 'Healthy'], pending: ['warn', 'Deploying'], failed: ['bad', 'Failing'], unknown: ['', 'No deploy yet'] } as const;
 
@@ -93,13 +94,11 @@ export const Dashboard = memo(function Dashboard() {
       {buckets.filter(b => b[1].length).map(([name, items]) => (
         <section key={name} data-flip={`h:${name}`}>
           <h2 className="sec">{name} <span className="faint num"><Tick v={items.length} /></span></h2>
-          <div className="rows">
-            {items.map(i => 'q' in i ? (
-              <a className={cx('row srow', fresh(`${name}:${i.k}`) && 'enter')} href="#/inbox" key={i.k} data-flip={i.k}>
-                <Avatar id={i.q.from} size={24} /><span className="t">{i.q.short}</span><span className="chip mono">{i.q.taskId}</span><span className="chip warn hide-phone">Question</span><span />
-              </a>
-            ) : <TaskRow key={i.k} t={i.t} tone={i.tone} label={i.label} fresh={fresh(`${name}:${i.k}`)} />)}
-          </div>
+          {/* Questions are answered right here; the tasks that wait on you follow as rows. */}
+          {items.some(i => 'q' in i) && <div className="needs">{items.map(i => 'q' in i ? <QuestionCard key={i.k} q={i.q} fresh={fresh(`${name}:${i.k}`)} /> : null)}</div>}
+          {items.some(i => 't' in i) && <div className="rows">
+            {items.map(i => 't' in i ? <TaskRow key={i.k} t={i.t} tone={i.tone} label={i.label} fresh={fresh(`${name}:${i.k}`)} /> : null)}
+          </div>}
         </section>
       ))}
       <section data-flip="h:projects">

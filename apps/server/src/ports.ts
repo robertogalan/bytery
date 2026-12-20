@@ -53,8 +53,14 @@ export interface Secrets {
   save(projectId: string, provider: string, values: Record<string, string>): void;
   load(projectId: string, provider: string): Record<string, string>;
   has(projectId: string, provider: string): boolean;
-  remove(projectId: string): void;
+  /** Forgets everything stored for the owner, or one provider's credentials only. */
+  remove(projectId: string, provider?: string): void;
 }
+/** The owner of credentials every project shares. A project's own credentials, when it has some, win. */
+export const APP_SECRETS = '_app';
+export const credsFor = (s: Secrets, projectId: string, provider: string): Record<string, string> =>
+  s.has(projectId, provider) ? s.load(projectId, provider) : s.has(APP_SECRETS, provider) ? s.load(APP_SECRETS, provider) : {};
+export const hasCreds = (s: Secrets, projectId: string, provider: string) => s.has(projectId, provider) || s.has(APP_SECRETS, provider);
 
 export interface PullRequest { url: string; number: number }
 

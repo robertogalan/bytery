@@ -87,9 +87,9 @@ export function createSecrets(dataDir: string): Secrets {
     has(projectId, provider) {
       return slot(projectId, provider) in readStore();
     },
-    remove(projectId) {
+    remove(projectId, provider) {
       const store = readStore();
-      const mine = Object.keys(store).filter((k) => k.startsWith(`${projectId}:`));
+      const mine = Object.keys(store).filter((k) => (provider ? k === slot(projectId, provider) : k.startsWith(`${projectId}:`)));
       if (!mine.length) return;
       for (const k of mine) delete store[k];
       writeStore(store);

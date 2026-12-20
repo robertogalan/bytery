@@ -8,32 +8,34 @@ test('a card moves between columns by drag, by keyboard and from its menu', asyn
   await open(page, `/p/${p.id}`);
   const col = (name: string) => page.locator(`.col[data-col="${name}"]`);
   const card = page.locator(`.card[data-id="${t.id}"]`);
-  await expect(col('Planned').locator(card)).toBeVisible();
-  // Seven columns fit: nothing scrolls sideways.
+  // The three "not started" states share the To do lane; the card says which one it is in.
+  await expect(col('To do').locator(card)).toBeVisible();
+  await expect(card).toContainText('Planned');
+  await expect(page.locator('.col')).toHaveCount(5);
   expect(await page.locator('.board').evaluate(b => b.scrollWidth - b.clientWidth)).toBe(0);
 
-  // Drag onto the folded Inbox rail.
-  await card.dragTo(col('Inbox'));
-  await expect(col('Inbox').locator(card)).toBeVisible();
-  await expect(page.locator('.toast').filter({ hasText: `${t.id} moved to Inbox` })).toBeVisible();
-  await expect.poll(async () => (await getTask(request, t.id)).state).toBe('Inbox');
+  // Drag onto the folded Review rail.
+  await card.dragTo(col('Review'));
+  await expect(col('Review').locator(card)).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: `${t.id} moved to Review` })).toBeVisible();
+  await expect.poll(async () => (await getTask(request, t.id)).state).toBe('Review');
 
-  // Keyboard: ] moves the focused card one column right, and the focus stays on it.
+  // Keyboard: ] moves the focused card one lane right, and the focus stays on it.
   await card.getByRole('link').focus();
   await page.keyboard.press(']');
-  await expect(col('Planned').locator(card)).toBeVisible();
+  await expect(col('Blocked').locator(card)).toBeVisible();
   await expect(card.getByRole('link')).toBeFocused();
   await page.keyboard.press('[');
-  await expect(col('Inbox').locator(card)).toBeVisible();
+  await expect(col('Review').locator(card)).toBeVisible();
   await expect(card.getByRole('link')).toBeFocused();
 
-  // The menu: arrow keys move through it, Enter picks, Esc closes and hands the focus back.
+  // The menu names the exact state. Arrow keys move through it, Enter picks, Esc closes and hands the focus back.
   const menuButton = card.getByRole('button', { name: `Move ${t.id} to another column` });
   await menuButton.focus();
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: `Move ${t.id} to another column` });
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Move to Planned', 'Move to Queued', 'Move to Review', 'Move to Blocked', 'Move to Done']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Move to Inbox', 'Move to Planned', 'Move to Queued', 'Move to Blocked', 'Move to Done']);
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(menuButton).toBeFocused();
@@ -43,8 +45,9 @@ test('a card moves between columns by drag, by keyboard and from its menu', asyn
   await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await expect(col('Planned').locator(card)).toBeVisible();
-  await expect.poll(async () => (await getTask(request, t.id)).state).toBe('Planned');
+  await expect(col('To do').locator(card)).toBeVisible();
+  await expect(card).toContainText('Idea');
+  await expect.poll(async () => (await getTask(request, t.id)).state).toBe('Inbox');
 
   // An empty column opens and folds from its header.
   const review = col('Review').getByRole('button');

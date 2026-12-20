@@ -1,32 +1,35 @@
-/** A project: the board with the intent box, the docs, and the automations. Settings live in Settings.tsx. */
+/** A project's board with the intent box. Its direction and automations are parts of the settings page (Settings.tsx). */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { COLUMNS, PRESETS, presetById } from '../core.ts';
 import type { Automation, Column, Project, Task } from '../core.ts';
 import { api } from '../api.ts';
 import { toast, useList, useTasksOf } from '../store.ts';
-import { count, cx, nameOf, rendered, shortDate, snoozeText, triggerText, when } from '../lib.ts';
-import { useFlip, useFresh, usePresence, useReturnFocus, useSlider } from '../components/hooks.ts';
+import { count, cx, nameOf, rendered, snoozeText, triggerText, when } from '../lib.ts';
+import { useFlip, useFresh, usePresence, useReturnFocus } from '../components/hooks.ts';
 import { Avatar, Btn, DiffN, Empty, Field, Icon, Menu, PageHead, PresetStrip, Pri, RiskChip, Strip, Switch, Table, TextField, Tick, useAgents } from '../components/ui.tsx';
 import type { IconName } from '../components/ui.tsx';
 
-export type ProjectTab = 'board' | 'docs' | 'automations' | 'settings';
-const TABS: [ProjectTab, string, IconName, string][] = [['board', '', 'board', 'Board'], ['docs', '/docs', 'doc', 'Docs'], ['automations', '/automations', 'clock', 'Automations'], ['settings', '/settings', 'settings', 'Settings and deploy']];
-
-export function ProjectHead({ p, tab }: { p: Project; tab: ProjectTab }) {
-  const ref = useRef<HTMLElement>(null);
-  useSlider(ref, tab);
-  return <>
-    <PageHead title={p.name}>{p.desc ? `${p.desc.replace(/\.$/, '')}. ` : ''}<span className="mono">{p.repo}</span></PageHead>
-    <nav className="tabs" aria-label="Project sections" ref={ref}>
-      {TABS.map(([id, path, icon, label]) => <a key={id} href={`#/p/${p.id}${path}`} aria-current={tab === id ? 'page' : undefined}><Icon n={icon} />{label}</a>)}
-    </nav>
-  </>;
+/** The project's name and repository, with the way into its settings. */
+export function ProjectHead({ p }: { p: Project }) {
+  return (
+    <div className="phead">
+      <div><PageHead title={p.name}>{p.desc ? `${p.desc.replace(/\.$/, '')}. ` : ''}<span className="mono">{p.repo}</span></PageHead></div>
+      <a className="btn" href={`#/settings/p/${p.id}/general`}><Icon n="gear" />Project settings</a>
+    </div>
+  );
 }
 
 /* ---------- board ---------- */
 /** The queue starts tasks itself, so nothing is moved into Running by hand. */
 const TARGETS = COLUMNS.filter(c => c !== 'Running');
+/** What the board shows. The three "not started" states share one column; each card says which one it is in. */
+const LANES: [string, Column[]][] = [['To do', ['Inbox', 'Planned', 'Queued']], ['Running', ['Running']], ['Review', ['Review']], ['Blocked', ['Blocked']], ['Done', ['Done']]];
+const laneOf = (c: Column) => LANES.findIndex(l => l[1].includes(c));
+/** Where a card lands when it is dropped on a lane it was not in: the queue, so it starts by itself. */
+const landIn = (lane: number): Column => LANES[lane]![1].at(-1)!;
+const laneOrder = (a: Task, b: Task, states: Column[]) => states.indexOf(b.state) - states.indexOf(a.state) || a.position - b.position;
+const WAITING: Partial<Record<Column, string>> = { Inbox: 'Idea', Planned: 'Planned', Queued: 'Queued' };
 
 interface CardProps {
   t: Task; dragging: boolean; settled: boolean; fresh: boolean;
@@ -48,7 +51,7 @@ const Card = memo(function Card({ t, dragging, settled, fresh, onDragStart, onDr
       <a className="ttl" href={`#/run/${t.id}`} draggable={false} aria-keyshortcuts="[ ]" onClick={e => { e.currentTarget.style.viewTransitionName = 'task-title'; }}>{t.title}</a>
       <Menu className="card-move" icon="move" label={`Move ${t.id} to another column`} items={TARGETS.filter(c => c !== t.state).map(c => ({ label: `Move to ${c}`, onPick: () => onMove(t.id, c) }))} />
       <div className="meta">
-        <Pri p={t.pri} /><span className="chip">{presetById(t.preset).name}</span>
+        <Pri p={t.pri} />{WAITING[t.state] && <span className={cx('chip', t.state === 'Queued' && 'run')}>{WAITING[t.state]}</span>}<span className="chip">{presetById(t.preset).name}</span>
         {t.round > 1 && <span className="chip">v{t.round}</span>}
         {t.risk === 'High' && <RiskChip t={t} />}
         <span className="sp" /><DiffN t={t} />
@@ -65,12 +68,12 @@ export const Board = memo(function Board({ p }: { p: Project }) {
   rendered('Board');
   const tasks = useTasksOf(p.id), ag = useAgents();
   const [intent, setIntent] = useState(''), [preset, setPreset] = useState('');
-  const [drag, setDrag] = useState<string | null>(null), [over, setOver] = useState<Column | null>(null), [settled, setSettled] = useState<string | null>(null);
-  const [opened, setOpened] = useState<Column[]>([]);
+  const [drag, setDrag] = useState<string | null>(null), [over, setOver] = useState<number | null>(null), [settled, setSettled] = useState<string | null>(null);
+  const [opened, setOpened] = useState<number[]>([]);
   // The request box is open on an empty project. Once work exists it folds to one button, so a running board is all board.
   const [asking, setAsking] = useState(false);
   const board = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), held = useRef<string | null>(null);
-  const latest = useRef(tasks), refocus = useRef<{ id: string; from: Column } | null>(null);
+  const latest = useRef(tasks), refocus = useRef<{ id: string; from: number } | null>(null);
   latest.current = tasks;
   useFlip(board);
   const fresh = useFresh(tasks.map(t => t.id));
@@ -91,23 +94,23 @@ export const Board = memo(function Board({ p }: { p: Project }) {
     if (!t) return;
     setSettled(id);
     setTimeout(() => setSettled(null), 500);
-    const end = Math.max(0, ...all.filter(x => x.state === col).map(x => x.position)) + 1;
-    void api.moveTask(id, col, position ?? end).then(ok => { if (ok && t.state !== col) toast(`${id} moved to ${col}`); else refocus.current = null; });
+    const end = Math.max(0, ...all.filter(x => laneOf(x.state) === laneOf(col)).map(x => x.position)) + 1;
+    void api.moveTask(id, col, position ?? end).then(ok => { if (ok && t.state !== col) toast(`${id} moved to ${LANES[laneOf(col)]![0]}${WAITING[col] ? `, ${WAITING[col]!.toLowerCase()}` : ''}`); else refocus.current = null; });
   }, []);
   const move = useCallback((id: string, to: Column | -1 | 1) => {
     const t = latest.current.find(x => x.id === id);
-    let i = t ? COLUMNS.indexOf(t.state) + (typeof to === 'number' ? to : 0) : -1;
-    if (COLUMNS[i] === 'Running' && typeof to === 'number') i += to;
-    const col = typeof to === 'string' ? to : COLUMNS[i];
+    let i = t ? laneOf(t.state) + (typeof to === 'number' ? to : 0) : -1;
+    if (LANES[i]?.[0] === 'Running' && typeof to === 'number') i += to;
+    const col = typeof to === 'string' ? to : LANES[i] ? landIn(i) : undefined;
     if (!t || !col || col === t.state) return;
-    refocus.current = { id, from: t.state };
+    refocus.current = { id, from: laneOf(t.state) };
     place(id, col);
   }, [place]);
   // A card that changes column is a new element, so a keyboard move would drop the focus. Put it back on the card
   // once it has left its old column, wherever it landed (the queue may start it at once).
   useLayoutEffect(() => {
     const r = refocus.current, el = r && board.current?.querySelector<HTMLElement>(`.card[data-id="${r.id}"] .ttl`);
-    if (el && el.closest<HTMLElement>('.col')?.dataset.col !== r.from) { el.focus(); refocus.current = null; }
+    if (el && el.closest<HTMLElement>('.col')?.dataset.col !== LANES[r.from]![0]) { el.focus(); refocus.current = null; }
   });
 
   const dragStart = useCallback((e: DragEvent<HTMLElement>, id: string) => {
@@ -117,26 +120,29 @@ export const Board = memo(function Board({ p }: { p: Project }) {
     requestAnimationFrame(() => { el.classList.remove('lift'); if (held.current === id) setDrag(id); });
   }, []);
   const dragEnd = useCallback(() => { held.current = null; setDrag(null); setOver(null); }, []);
-  function drop(e: DragEvent<HTMLElement>, col: Column) {
+  function drop(e: DragEvent<HTMLElement>, lane: number) {
     e.preventDefault();
     const id = e.dataTransfer.getData('text/plain') || drag, t = tasks.find(x => x.id === id);
     dragEnd();
     if (!t || !id) return;
+    // Inside its own lane a card keeps its state and only changes place.
+    const same = laneOf(t.state) === lane, col = same ? t.state : landIn(lane);
     // Where in the column: above the first card whose middle is below the pointer.
     const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('.card')].filter(c => c.dataset.id !== id);
     let idx = cards.findIndex(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
     if (idx < 0) idx = cards.length;
-    const list = tasks.filter(x => x.state === col && x.id !== id), before = list[idx - 1]?.position, after = list[idx]?.position;
-    if (t.state === col && tasks.filter(x => x.state === col).indexOf(t) === idx) return;
+    const inLane = tasks.filter(x => laneOf(x.state) === lane);
+    const list = inLane.filter(x => x.id !== id), before = list[idx - 1]?.position, after = list[idx]?.position;
+    if (same && inLane.indexOf(t) === idx) return;
     place(id, col, before == null ? (after == null ? t.position : after - 1) : after == null ? before + 1 : (before + after) / 2);
   }
 
-  const lists = COLUMNS.map(c => tasks.filter(t => t.state === c));
-  // Empty columns fold to a slim rail, so seven columns fit without scrolling sideways.
-  const wide = (k: number) => lists[k]!.length > 0 || opened.includes(COLUMNS[k]!);
+  const lists = LANES.map(([, states]) => tasks.filter(t => states.includes(t.state)).sort((a, b) => laneOrder(a, b, states)));
+  // Empty lanes fold to a slim rail.
+  const wide = (k: number) => lists[k]!.length > 0 || opened.includes(k);
   return (
     <div className="page wide">
-      <ProjectHead p={p} tab="board" />
+      <ProjectHead p={p} />
       {tasks.length > 0 && !asking ? (
         <div className="board-ask"><Btn onClick={() => { setAsking(true); requestAnimationFrame(() => box.current?.focus()); }}><Icon n="plus" />New request</Btn></div>
       ) : (
@@ -154,19 +160,19 @@ export const Board = memo(function Board({ p }: { p: Project }) {
       </form>
       )}
       {tasks.length ? (
-        <div className={cx('board', drag && 'is-dragging')} ref={board} style={{ gridTemplateColumns: COLUMNS.map((_, k) => wide(k) ? 'minmax(var(--col-min),var(--col-max))' : 'var(--rail)').join(' ') }}>
-          {COLUMNS.map((c, k) => {
+        <div className={cx('board', drag && 'is-dragging')} ref={board} style={{ gridTemplateColumns: LANES.map((_, k) => wide(k) ? 'minmax(var(--col-min),var(--col-max))' : 'var(--rail)').join(' ') }}>
+          {LANES.map(([c], k) => {
             const list = lists[k]!, n = list.length;
-            const toggle = () => setOpened(o => o.includes(c) ? o.filter(x => x !== c) : [...o, c]);
+            const toggle = () => setOpened(o => o.includes(k) ? o.filter(x => x !== k) : [...o, k]);
             return (
-              <section className={cx('col', !wide(k) && 'rail', over === c && 'over')} key={c} data-col={c} aria-label={`${c}, ${count(n, 'task')}`}
-                onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c) setOver(c); }}
-                onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(o => o === c ? null : o); }}
-                onDrop={e => drop(e, c)}>
+              <section className={cx('col', !wide(k) && 'rail', over === k && 'over')} key={c} data-col={c} aria-label={`${c}, ${count(n, 'task')}`}
+                onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== k) setOver(k); }}
+                onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(o => o === k ? null : o); }}
+                onDrop={e => drop(e, k)}>
                 {n ? <h3>{c}<span className="n"><Tick v={n} /></span></h3>
                   : <h3><button type="button" aria-expanded={wide(k)} title={wide(k) ? 'Fold this empty column' : 'Open this column'} onClick={toggle}><span className="nm">{c}</span><span className="n">0</span></button></h3>}
                 {list.map(t => <Card key={t.id} t={t} dragging={drag === t.id} settled={settled === t.id} fresh={fresh(t.id)} onDragStart={dragStart} onDragEnd={dragEnd} onMove={move} />)}
-                {!n && wide(k) && <p className="col-empty">{c === 'Inbox' ? 'Ideas you have not planned yet' : 'Nothing here. Drop a card to move it.'}</p>}
+                {!n && wide(k) && <p className="col-empty">{c === 'To do' ? 'Nothing waiting. Drop a card here to queue it.' : 'Nothing here. Drop a card to move it.'}</p>}
               </section>
             );
           })}
@@ -176,41 +182,19 @@ export const Board = memo(function Board({ p }: { p: Project }) {
   );
 });
 
-/* ---------- docs ---------- */
-export const Docs = memo(function Docs({ p }: { p: Project }) {
-  const all = useList('decisions'), ag = useAgents();
-  const decisions = useMemo(() => all.filter(d => d.projectId === p.id).sort((a, b) => b.ts - a.ts), [all, p.id]);
-  const [direction, setDirection] = useState(p.direction), [text, setText] = useState('');
+/* ---------- direction ---------- */
+export const Direction = memo(function Direction({ p }: { p: Project }) {
+  const ag = useAgents();
+  const [direction, setDirection] = useState(p.direction);
   useEffect(() => setDirection(p.direction), [p.direction]);
-  const fresh = useFresh(decisions.map(d => d.id));
   const dirty = direction !== p.direction;
   return (
-    <div className="page">
-      <ProjectHead p={p} tab="docs" />
-      <div className="two docs">
-        <section>
-          <h2 className="sec flush">Direction</h2>
-          <p className="note">Every agent reads this before it starts. Keep it short.</p>
-          <textarea className="input doc" rows={16} aria-label="Direction" value={direction} onChange={e => setDirection(e.target.value)} placeholder="Who it is for, what matters and what you will not build." />
-          <div className="below tight"><Btn variant="primary" disabled={!dirty} onClick={() => api.patchProject(p.id, { direction }).then(() => toast('Direction saved. The crew reads it from the next task.'))}>Save direction</Btn>{dirty && <span className="hint inline">Unsaved changes</span>}</div>
-        </section>
-        <section>
-          <h2 className="sec flush">Decisions log</h2>
-          <p className="note with-av"><Avatar id="scribe" size={22} />Kept by {nameOf(ag, 'scribe', 'the scribe')} after each task. {nameOf(ag, 'reviewer', 'The reviewer')} reviews new changes against it.</p>
-          {decisions.length ? (
-            <ul className="rows decisions">
-              {decisions.map(d => (
-                <li className={cx('row', fresh(d.id) && 'enter')} key={d.id}><span className="mono faint">{shortDate(d.ts)}</span><span>{d.text}</span>{d.taskId ? <a className="chip mono" href={`#/run/${d.taskId}`}>{d.taskId}</a> : <span className="chip">You</span>}</li>
-              ))}
-            </ul>
-          ) : <Empty panel title="No decisions recorded yet.">They appear here after the first task ships.</Empty>}
-          <form className="add-row" onSubmit={e => e.preventDefault()}>
-            <input className="input" value={text} onChange={e => setText(e.target.value)} placeholder="Record a decision yourself" aria-label="New decision" />
-            <Btn icon="plus" type="submit" disabled={!text.trim()} onClick={() => api.addDecision(p.id, text.trim()).then(() => setText(''))}>Add</Btn>
-          </form>
-        </section>
-      </div>
-    </div>
+    <section className="direction">
+      <p className="note">Every agent reads this before it starts on {p.name}. Say who it is for, what matters and what you will not build. Keep it short.</p>
+      <textarea className="input doc" rows={16} aria-label="Direction" value={direction} onChange={e => setDirection(e.target.value)} placeholder="Who it is for, what matters and what you will not build." />
+      <div className="below tight"><Btn variant="primary" disabled={!dirty} onClick={() => api.patchProject(p.id, { direction }).then(() => toast('Direction saved. The crew reads it from the next task.'))}>Save direction</Btn>{dirty && <span className="hint inline">Unsaved changes</span>}</div>
+      <p className="note with-av gap-top"><Avatar id="scribe" size={22} />{nameOf(ag, 'scribe', 'The scribe')} keeps a log of what was decided after each task. <a className="link" href={`#/activity/decisions/${p.id}`}>Read the decisions log</a></p>
+    </section>
   );
 });
 
@@ -239,8 +223,7 @@ export const Automations = memo(function Automations({ p }: { p: Project }) {
     toast(`${dispatcher} will start it on that trigger`);
   }
   return (
-    <div className="page">
-      <ProjectHead p={p} tab="automations" />
+    <div>
       <div className="lead"><Avatar id="dispatcher" size={28} /><p className="muted">{dispatcher} starts work on a schedule or when something happens. Every run is a normal task with the same gates, guardrails and budgets.</p></div>
       {rows.length ? (
         <Table cols="arow" head={['Automation', 'Trigger', 'Preset', 'Last run', 'On', '']}>

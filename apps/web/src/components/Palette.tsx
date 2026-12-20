@@ -6,7 +6,7 @@ import { VERB, cx } from '../lib.ts';
 import { useExit, useReturnFocus } from './hooks.ts';
 
 interface Item { l: string; k: string; go?: string; fn?: () => void }
-const SCREENS: [string, string][] = [['Dashboard', '/dashboard'], ['Inbox', '/inbox'], ['Activity', '/activity'], ['Crew', '/crew'], ['Guardrails', '/guardrails'], ['Evals', '/evals'], ['Stats', '/stats'], ['New project', '/new']];
+const SCREENS: [string, string][] = [['Dashboard', '/dashboard'], ['Activity', '/activity'], ['Stats', '/stats'], ['Settings', '/settings/deploy'], ['Crew', '/settings/crew'], ['Guardrails', '/settings/guardrails'], ['Evals', '/settings/evals'], ['New project', '/new']];
 
 export function Palette() {
   const open = useStore(s => s.palette), projects = useList('projects'), tasks = useList('tasks');

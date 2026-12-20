@@ -54,7 +54,7 @@ test('a support agent has its own inspector view', async ({ page, request }) => 
   await expect(inspector).toContainText('was not needed on this task');
 });
 
-test('a question lands in the Inbox, and answering it requeues the task', async ({ page, request }) => {
+test('a question rings the bell and is answered on the dashboard, which requeues the task', async ({ page, request }) => {
   const p = await newProject(request);
   const t = await newTask(request, p.id, 'Add export, ask the human which format');
   await waitState(request, t.id, 'Blocked');
@@ -63,8 +63,9 @@ test('a question lands in the Inbox, and answering it requeues the task', async 
   await open(page, `/run/${t.id}`);
   await expect(page.locator('.need-line')).toContainText('Which option should I build?');
   await expect(page.getByRole('group', { name: 'Steer this run' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Answer in the Inbox' }).click();
-  await expect(page).toHaveURL(/#\/inbox$/);
+  await expect(page.getByRole('button', { name: /question needs? your answer|questions need your answer/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Answer the question' }).click();
+  await expect(page).toHaveURL(/#\/dashboard$/);
 
   const card = page.locator('form.q').filter({ hasText: t.id });
   await expect(card).toContainText('Which option should I build?');
@@ -82,7 +83,7 @@ test('a risky change waits for the user only', async ({ page, request }) => {
   const p = await newProject(request);
   const t = await newTask(request, p.id, 'A risky change to the login cookie');
   await waitState(request, t.id, 'Blocked');
-  await open(page, '/inbox');
+  await open(page, '/dashboard');
   const card = page.locator('form.q').filter({ hasText: t.id });
   await expect(card).toContainText('Approve the risky change?');
   await expect(card).toContainText('Your call only');
@@ -102,7 +103,7 @@ test('a forbidden command shows on the Guardrails screen and as a shield on the 
   await expect(page.locator('.lines li.guard')).toContainText('Agents never push');
   await expect(page.getByLabel('Task facts')).toContainText(/Guardrails fired\s*1/);
 
-  await open(page, '/guardrails');
+  await open(page, '/settings/guardrails');
   const row = page.locator('.row.grow').filter({ hasText: 'Protected branches' });
   await expect(row.locator('.tick').first()).not.toHaveText('0');
   await expect(page.getByRole('list', { name: 'Recent triggers' }).locator('li').filter({ hasText: t.id }).first()).toContainText('Agents never push');

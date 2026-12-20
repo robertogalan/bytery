@@ -13,7 +13,8 @@ export const NewProject = memo(function NewProject() {
   const [provider, setProvider] = useState<DeployProvider>('vercel');
   const [error, setError] = useState('');
   // A provider with setup steps (Vercel) is connected right here, so nobody finds out at the first deploy that it was skipped.
-  const picked = useProviders().list?.find(x => x.id === provider), guided = picked?.steps?.length ? picked : null;
+  // Once a provider is connected for every project there is nothing to ask for here.
+  const picked = useProviders().list?.find(x => x.id === provider), guided = picked?.steps?.length && !picked.shared ? picked : null;
   const [secret, setSecret] = useState<Record<string, string>>({}), [later, setLater] = useState(false), [signing, setSigning] = useState(false);
   const existing = repo.trim() !== '';
 
@@ -26,7 +27,7 @@ export const NewProject = memo(function NewProject() {
     const p = await api.createProject({ name: name.trim(), desc: intent.trim().split('\n')[0] || undefined, repo: repo.trim() || undefined, intent: intent.trim() || undefined, deployProvider: provider });
     toast(existing ? `${p.name} added.` : `${p.name} created. ${planner} is planning it.`);
     if (guided && (signing || Object.keys(values).length)) {
-      if (Object.keys(values).length) await api.putSecrets(p.id, guided.id, values);
+      if (Object.keys(values).length) await api.putSharedSecrets(guided.id, values);
       const failed = (await api.checkDeploy(p.id).catch(() => [])).find(c => !c.ok);
       // Something is off with the connection: land on the settings, where the test result is shown.
       if (failed) { toast(`${guided.name}: ${failed.label} did not pass. ${failed.fix ?? ''}`.trim()); go(`/p/${p.id}/settings`); return; }

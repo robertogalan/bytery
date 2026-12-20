@@ -890,3 +890,17 @@ describe('a plan of several tasks builds one app', () => {
     await expect(w.engine.deleteTask(a.id)).rejects.toThrow('No such task');
   });
 });
+
+describe('per-project switches', () => {
+  it('skips an optional stage the project switched off', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { stagesOff: ['security', 'qa', 'builder'] as never });
+    const t = await w.go('Add a streak counter');
+    const ran = w.store.all('steps').filter(s => s.taskId === t.id && s.status === 'pass').map(s => s.stage);
+    expect(ran).not.toContain('security');
+    expect(ran).not.toContain('qa');
+    // A required stage cannot be left out, whatever is stored.
+    expect(ran).toContain('builder');
+    expect(w.task(t.id).state).toBe('Done');
+  });
+});

@@ -8,8 +8,10 @@ test('an empty server shows the first-run state', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Start with one project' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Create your first project' })).toHaveAttribute('href', '#/new');
   // Screens with nothing to show say so instead of staying blank.
+  // The old Inbox address lands on the dashboard, where questions are answered now.
   await open(page, '/inbox');
-  await expect(page.getByText('Nothing needs you.')).toBeVisible();
+  await expect(page).toHaveURL(/#\/dashboard$/);
+  await expect(page.getByRole('button', { name: 'Nothing needs your answer' })).toBeVisible();
   await open(page, '/activity');
   await expect(page.getByText('Nothing has happened yet.')).toBeVisible();
 });
@@ -39,7 +41,7 @@ test('create a project on a local repository, plan a task and run it to Done', a
   await request.patch('/api/projects/orbit', { data: { autonomy: 'each-stage' } });
   await page.getByLabel('Intent').fill('Add a streak counter to the header');
   await page.getByRole('button', { name: 'Plan it' }).click();
-  const card = page.locator('.col[data-col="Planned"] .card');
+  const card = page.locator('.col[data-col="To do"] .card');
   await expect(card).toContainText('Add a streak counter to the header');
   await expect(page.locator('.toast').filter({ hasText: 'planned 1 task with' })).toBeVisible();
   // Once there is work, the request box folds away to one button and comes back on demand.
@@ -49,7 +51,7 @@ test('create a project on a local repository, plan a task and run it to Done', a
   await page.keyboard.press('Escape');
   await expect(page.getByLabel('Intent')).toHaveCount(0);
   // Empty columns fold to rails; the one with the card is open.
-  await expect(page.locator('.col.rail')).toHaveCount(6);
+  await expect(page.locator('.col.rail')).toHaveCount(4);
 
   // A planned task offers "Queue it" and no steering.
   await request.patch('/api/projects/orbit', { data: { autonomy: 'low-risk' } });

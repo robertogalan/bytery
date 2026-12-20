@@ -1,14 +1,12 @@
-import { memo, useRef, useState } from 'react';
+/** One question from the crew, answered in place: numbered choices, or your own words. */
+import { memo, useState } from 'react';
 import type { Question } from '../core.ts';
 import { api } from '../api.ts';
-import { toast, useOpenQuestions } from '../store.ts';
+import { toast } from '../store.ts';
 import { cx, nameOf } from '../lib.ts';
-import { useFlip, useFresh, usePresence } from '../components/hooks.ts';
-import { Avatar, Btn, Empty, Icon, PageHead, useAgents } from '../components/ui.tsx';
+import { Avatar, Btn, Icon, useAgents } from './ui.tsx';
 
-const keyOf = (q: Question) => q.id;
-
-const Card = memo(function Card({ q, leaving, fresh }: { q: Question; leaving: boolean; fresh: boolean }) {
+export const QuestionCard = memo(function QuestionCard({ q, leaving = false, fresh = false }: { q: Question; leaving?: boolean; fresh?: boolean }) {
   const ag = useAgents(), from = ag[q.from];
   const [choice, setChoice] = useState<number | 'own' | null>(null), [own, setOwn] = useState('');
   const ready = choice !== null && (choice !== 'own' || own.trim() !== '');
@@ -38,19 +36,3 @@ const Card = memo(function Card({ q, leaving, fresh }: { q: Question; leaving: b
   );
 });
 
-export const Inbox = memo(function Inbox() {
-  const open = useOpenQuestions(), ag = useAgents();
-  const shown = usePresence(open, keyOf, 240);
-  const fresh = useFresh(open.map(keyOf));
-  const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref);
-  return (
-    <div className="page inbox">
-      <PageHead title="Inbox">One question per task. {nameOf(ag, 'chief', 'The chief of staff')} answers what it can before anything lands here.</PageHead>
-      <div className="gap-top" ref={ref}>
-        {shown.map(({ item, leaving }) => <Card key={item.id} q={item} leaving={leaving} fresh={fresh(item.id)} />)}
-        {!shown.length && <div className="enter"><Empty panel title="Nothing needs you.">The crew is working. Questions show up here as cards you can answer with one tap.</Empty></div>}
-      </div>
-    </div>
-  );
-});

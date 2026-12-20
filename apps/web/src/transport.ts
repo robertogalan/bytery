@@ -182,6 +182,8 @@ function demoTransport(): Transport {
         return { ok: true };
       }
       case 'DELETE tasks/:id': snap.tasks = snap.tasks.filter(x => x.id !== rid); return { ok: true };
+      case 'PUT secrets': case 'DELETE secrets/:id': return { ok: true };
+      case 'POST providers/:id/check': return [{ label: 'This is a recording, so nothing was tested', ok: true }];
       case 'DELETE projects/:id/secrets': { const p = find(snap.projects, rid!, 'project'); up('projects', { ...p, deploy: { ...p.deploy, connected: false } }); return { ok: true }; }
       case 'POST providers/:id/connect': return { url: 'https://vercel.com/oauth/device' };
       case 'POST projects/:id/deploy/check': return [{ label: 'This is a recording, so nothing was tested', ok: true }];

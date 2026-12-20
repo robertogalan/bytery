@@ -696,3 +696,21 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
 .connect{margin:0 0 16px}.connect .hint{margin-top:8px;word-break:break-all}
 .node.asks{border-color:var(--warn,#d9a441)}
 h1{font-family:var(--display);font-weight:400;letter-spacing:-.02em}
+/* settings in one place, the bell, the lanes */
+.set-nav{max-width:1180px;margin:0 auto 22px}
+.set-row{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.set-row .set-label{flex:none;width:132px;margin-right:10px;color:var(--faint);font-size:12px;font-weight:500}
+.set-row select.set-label{color:var(--text);height:28px;padding:0 8px;font-size:13px}
+.set-row a{flex:none;white-space:nowrap;padding:10px 12px;color:var(--muted);font-weight:500;box-shadow:inset 0 -2px 0 transparent;transition:color .15s,box-shadow .2s}
+.set-row a:hover{color:var(--text)}
+.set-row a[aria-current=page]{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+.row.rule{display:grid;grid-template-columns:auto minmax(120px,1fr) minmax(0,2fr) auto;gap:12px;align-items:center}
+.phead{display:flex;align-items:flex-start;gap:16px;justify-content:space-between;margin-bottom:16px}.phead .sub{color:var(--muted);margin-top:4px;max-width:70ch}.phead h1{font-size:22px}
+.phead .btn{flex:none}
+.bell{position:relative}.bell.on{color:var(--warn)}
+.bell .badge{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--warn);color:var(--bg);font:700 10px/15px var(--font);text-align:center;animation:pop .4s var(--ease)}
+.nav a.new-project{margin-top:8px;justify-content:center;border-radius:20px;background:#c6f432;color:#15140f;font-weight:600}
+.nav a.new-project:hover,.nav a.new-project[aria-current=page]{background:#d4fa5a;color:#15140f;box-shadow:none}
+.needs{max-width:780px}.needs+.rows{margin-top:4px}
+.direction{max-width:780px}
+@media (max-width:700px){.set-row .set-label{width:auto}.row.rule{grid-template-columns:auto 1fr auto}.row.rule>.muted.small{display:none}.phead{flex-direction:column}}

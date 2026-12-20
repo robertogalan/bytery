@@ -12,6 +12,7 @@ import type {
 } from '@bytery/core';
 import * as git from './git.ts';
 import type { DeployCtx, DeployEnv, DeployResult, Deployer, GitHub, Secrets } from './ports.ts';
+import { credsFor } from './ports.ts';
 import { childEnv, killTree } from './runner.ts';
 import type { RunResult, Runner } from './runner.ts';
 import type { Store } from './store.ts';
@@ -88,6 +89,8 @@ const SECURITY_OPTIONS = ['Approve and continue', 'Send it back to the Builder',
 const RISKS: Risk[] = ['Low', 'Medium', 'High'];
 const WRITERS: AgentId[] = ['builder', 'tester'];
 const seq = (p: Preset): StageId[] => p.runs.filter(s => s !== 'planner');
+/** The stages a project may leave out. The rest of the line is not optional. */
+export const OPTIONAL_STAGES: StageId[] = ['security', 'tester', 'reviewer', 'qa'];
 const first = (s: string, n = 160) => (s.trim().split('\n')[0] ?? '').slice(0, n);
 const tail = (s: string, n: number) => (s.length > n ? '...' + s.slice(-n) : s);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n... (cut)' : s);
@@ -179,6 +182,10 @@ export function createEngine(deps: EngineDeps) {
   interface At { projectId: string | null; taskId: string | null; round: number | null; stage: StageId | null }
   const say = (at: At, who: Who, kind: EventKind, lvl: Level, text: string, tool?: string) =>
     store.event({ ...at, who, kind, lvl, text: text.slice(0, 4000), ...(tool ? { tool } : {}) });
+  /** The stages this task runs: its preset's, minus the optional ones its project switched off. */
+  const lineFor = (task: Task): StageId[] => { const off = store.get('projects', task.projectId)?.stagesOff ?? []; return seq(presetById(task.preset)).filter(s => !(off.includes(s) && OPTIONAL_STAGES.includes(s))); };
+  /** Guardrails that are off for this project: the app-wide switches plus its own. */
+  const disabledFor = (projectId: string | null) => [...new Set([...store.disabledGuardrails(), ...((projectId && store.get('projects', projectId)?.guardrailsOff) || [])])];
   const atTask = (task: Task, stage: StageId | null = task.at): At => ({ projectId: task.projectId, taskId: task.id, round: task.round, stage });
   const addSupport = (id: string, who: SupportId) => { const t = T(id); if (!t.support.includes(who)) store.patch('tasks', id, { support: [...t.support, who] }); };
 
@@ -188,7 +195,7 @@ export function createEngine(deps: EngineDeps) {
   async function runAgent(role: AgentId, o: { prompt: string; system?: string; cwd: string; readOnly: boolean; runDir: string; maxTurns: number; signal?: AbortSignal; at: At; allowProtected?: boolean; stepId?: string }): Promise<RunResult> {
     const agent = store.get('agents', role)!;
     const skills = agent.skills.map(id => store.get('skills', id)).filter(s => s?.installed).map(s => ({ id: s!.id, kind: s!.kind, dir: path.join(dataDir, 'skills', s!.id) }));
-    const disabled = store.disabledGuardrails();
+    const disabled = disabledFor(o.at.projectId);
     const r = await runner.run({
       role, cwd: o.cwd, prompt: clip(o.prompt, 100_000),
       system: o.system ?? `${agent.soul}\nReply contract (end your turn with exactly this JSON):\n${CONTRACT_TEXT[role]}\n${Card_TEXT}`,
@@ -326,7 +333,7 @@ export function createEngine(deps: EngineDeps) {
       breach(id, 'rounds');
       return false;
     }
-    const line = seq(presetById(task.preset));
+    const line = lineFor(task);
     const at = line.includes('builder') ? 'builder' : line[0] ?? null;
     const next = store.patch('tasks', id, { round: task.round + 1, at, needs: null });
     setCtx(id, { findings: reason, answer: '', chiefAnswers: 0, securityCleared: null, pendingReason: '' });
@@ -581,7 +588,7 @@ export function createEngine(deps: EngineDeps) {
     async security(task, env, slot, step) {
       const id = task.id;
       const d = await git.diff(env.wt, env.base);
-      const hits = scanDiff(d.text, store.disabledGuardrails());
+      const hits = scanDiff(d.text, disabledFor(task.projectId));
       if (hits.length) {
         const lines = hits.map(h => `${h.guardrail === 'secrets' ? 'Secret scan' : 'Diff pattern'}: ${h.rule} in ${h.file}: ${h.line}`);
         sentBack(id, [...new Set(hits.map(h => h.guardrail))], 'security');
@@ -610,7 +617,7 @@ export function createEngine(deps: EngineDeps) {
     async tester(task, env, slot, step) {
       const ctx = ctxOf(task.id);
       const d = await git.diff(env.wt, env.base);
-      const { reply } = await ask('tester', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Findings from the previous round', seq(presetById(task.preset))[0] === 'tester' ? ctx.findings : '')}${part('Changed files', `${d.files.join('\n')}\n+${d.add} -${d.del}`)}\n\n## Your job\nRun the tests. Write the missing ones for this change. Do not commit or push.` });
+      const { reply } = await ask('tester', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Findings from the previous round', lineFor(task)[0] === 'tester' ? ctx.findings : '')}${part('Changed files', `${d.files.join('\n')}\n+${d.add} -${d.del}`)}\n\n## Your job\nRun the tests. Write the missing ones for this change. Do not commit or push.` });
       await commit(task, env, `Tests for ${task.title}`);
       say(atTask(task), 'tester', 'verdict', 1, reply.headline);
       return reply.verdict === 'pass' ? { t: 'pass' } : { t: 'fail', reason: `The tester failed the change: ${reply.headline}\n${list(reply.failures.map(f => `${f.test}: ${clip(f.output, 1500)}`))}` };
@@ -642,7 +649,7 @@ export function createEngine(deps: EngineDeps) {
       let project = P(task.projectId);
       const at = atTask(task);
       const d = await git.diff(env.wt, env.base);
-      const leaks = scanDiff(d.text, store.disabledGuardrails()).filter(h => h.guardrail === 'secrets');
+      const leaks = scanDiff(d.text, disabledFor(task.projectId)).filter(h => h.guardrail === 'secrets');
       if (leaks.length) {
         const why = `Secret scan: ${leaks[0]!.rule} in ${leaks[0]!.file}. Nothing was pushed.`;
         sentBack(id, ['secrets'], 'shipper');
@@ -723,7 +730,7 @@ export function createEngine(deps: EngineDeps) {
     const dctx: DeployCtx = {
       project, cwd, branch, env, sha: await git.head(cwd),
       // Decrypted here, used here. They never enter a runner's prompt or environment.
-      secrets: secrets.has(project.id, provider) ? secrets.load(project.id, provider) : {},
+      secrets: credsFor(secrets, project.id, provider),
       log: l => { say(at, 'shipper', 'deploy', 3, l); },
     };
     let res: DeployResult;
@@ -862,7 +869,7 @@ export function createEngine(deps: EngineDeps) {
   /** End of the line. Returns true when the task went back for another round. */
   async function finish(task: Task, env: Env): Promise<boolean> {
     const id = task.id, project = P(task.projectId), preset = presetById(task.preset);
-    const ships = !preset.readOnly && seq(preset).includes('shipper');
+    const ships = !preset.readOnly && lineFor(task).includes('shipper');
     await git.snapshot(env.wt, id).catch(() => {});
     // full-auto ships anything, low-risk ships Low only, before-ship and each-stage always stop in Review.
     const auto = project.autonomy === 'full-auto' || (project.autonomy === 'low-risk' && task.risk === 'Low');
@@ -896,7 +903,7 @@ export function createEngine(deps: EngineDeps) {
       say(atTask(task), 'you', 'user', 1, 'Approved.');
       const preset = presetById(task.preset);
       const env = await prepare(task);
-      if (!preset.readOnly && seq(preset).includes('shipper')) {
+      if (!preset.readOnly && lineFor(task).includes('shipper')) {
         const r = await ship(task, env);
         if (!r.ok) { loopBack(id, r.reason, true); requeue(id); return T(id); }
       }
@@ -938,7 +945,7 @@ export function createEngine(deps: EngineDeps) {
 
   async function loop(id: string, slot: Slot, restore: boolean) {
     let task = T(id);
-    const project = P(task.projectId), preset = presetById(task.preset), line = seq(preset);
+    const project = P(task.projectId), preset = presetById(task.preset), line = lineFor(task);
     const env = await prepare(task);
     if (restore && await git.restore(env.wt, id).catch(() => false)) say(atTask(task), 'system', 'system', 1, 'Resumed from the last snapshot.');
     if (task.round === 0) {

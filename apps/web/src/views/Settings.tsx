@@ -1,71 +1,118 @@
-/** Project settings: deploy provider, environments, gates, budgets and autonomy, review criteria, repository. */
-import { memo, useEffect, useState } from 'react';
+/**
+ * Settings, in one place. The first row is what every project shares (deploy connections, the crew, guardrails,
+ * evals). The second row belongs to one project: its repository and checks, its direction, its automations and
+ * the stages and guardrails it switches off.
+ */
+import { lazy, memo, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { PRESETS } from '../core.ts';
-import type { Autonomy, Project } from '../core.ts';
+import { PRESETS, STAGES } from '../core.ts';
+import type { Autonomy, DeployProvider, Project, StageId } from '../core.ts';
 import { api } from '../api.ts';
 import { go } from '../router.ts';
-import { toast } from '../store.ts';
+import { toast, useList } from '../store.ts';
 import { count, cx, nameOf } from '../lib.ts';
-import { CheckList, ConnectButton, ProviderPicker, ProviderSteps, providerName, useProviders } from '../providers.tsx';
+import { CheckList, ConnectButton, ProviderPicker, ProviderSteps, loadProviders, providerName, useProviders } from '../providers.tsx';
 import type { DeployCheck, Provider } from '../providers.tsx';
 import { useReturnFocus } from '../components/hooks.ts';
-import { Btn, Field, Icon, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
-import { ProjectHead } from './Project.tsx';
+import { Avatar, Btn, Empty, Field, Icon, PageHead, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
+import { Automations, Direction } from './Project.tsx';
+
+const Crew = lazy(() => import('./Crew.tsx')), Guardrails = lazy(() => import('./Guardrails.tsx')), Evals = lazy(() => import('./Evals.tsx'));
 
 const AUTONOMY: [Autonomy, string][] = [['each-stage', 'Ask at each stage'], ['before-ship', 'Ask before shipping'], ['low-risk', 'Ship low risk on its own'], ['full-auto', 'Full auto']];
 const SHIP_RULE: Record<Autonomy, string> = { 'each-stage': 'Asks you at every stage', 'before-ship': 'Asks you before shipping', 'low-risk': 'Low risk ships on its own', 'full-auto': 'Ships on its own' };
 
-/**
- * One provider's form, drawn from the fields the server lists. Plain fields are saved with the project.
- * Secret fields are write-only: sent once, stored encrypted, never read back.
- */
-function ProviderForm({ p, d }: { p: Project; d: Provider }) {
-  const [cfg, setCfg] = useState(p.deploy.config), [secret, setSecret] = useState<Record<string, string>>({});
-  const cfgKey = JSON.stringify(p.deploy.config);
-  useEffect(() => { setCfg(JSON.parse(cfgKey) as Record<string, string>); setSecret({}); }, [d.id, cfgKey]);
-  const secrets = d.fields.filter(f => f.secret), stored = p.deploy.connected;
-  const [checks, setChecks] = useState<DeployCheck[] | null>(null);
-  const test = async () => { setChecks(await api.checkDeploy(p.id)); };
-  // A provider that signs in on this machine has no stored secret to go by, so the page asks the server whether the sign-in works.
-  useEffect(() => { setChecks(null); if (d.connect && !stored && p.deploy.provider === d.id) void api.checkDeploy(p.id).then(setChecks, () => {}); }, [d.id, d.connect, stored, p.id, p.deploy.provider]);
-  const signedIn = !!d.connect && !stored && !!checks?.length && checks.every(c => c.ok), connected = stored || signedIn;
+const APP_TABS: [string, string][] = [['deploy', 'Deploy'], ['crew', 'Crew'], ['guardrails', 'Guardrails'], ['evals', 'Evals']];
+const PROJECT_TABS: [string, string][] = [['general', 'General'], ['direction', 'Direction'], ['automations', 'Automations'], ['rules', 'Crew and guardrails']];
+/** The stages a project may leave out. The server enforces the same list. */
+const OPTIONAL: StageId[] = ['security', 'tester', 'reviewer', 'qa'];
 
+/* ---------- shared: deploy connections ---------- */
+/** One provider's connection, stored once and used by every project that deploys there. Secrets are write-only. */
+function Connection({ d }: { d: Provider }) {
+  const [secret, setSecret] = useState<Record<string, string>>({}), [checks, setChecks] = useState<DeployCheck[] | null>(null);
+  const secrets = d.fields.filter(f => f.secret), stored = !!d.shared;
+  const test = async () => { setChecks(await api.checkProvider(d.id)); };
+  // A provider that signs in on this machine has no stored secret to go by, so the page asks whether the sign-in works.
+  useEffect(() => { setChecks(null); setSecret({}); if (d.connect && !stored) void api.checkProvider(d.id).then(setChecks, () => {}); }, [d.id, d.connect, stored]);
+  const connected = stored || (!!checks?.length && checks.every(c => c.ok));
   async function save() {
     const values = Object.fromEntries(secrets.map(f => [f.key, (secret[f.key] ?? '').trim()]).filter(([, v]) => v));
-    const config = Object.fromEntries(d.fields.filter(f => !f.secret).map(f => [f.key, (cfg[f.key] ?? '').trim()]).filter(([, v]) => v));
-    if (secrets.length && !connected && !d.connect && !Object.keys(values).length) throw new Error(secrets.length === 1 ? `Enter the ${secrets[0]!.label.toLowerCase()} first.` : 'Enter the credentials first.');
-    if (JSON.stringify(config) !== cfgKey) await api.patchProject(p.id, { deploy: { ...p.deploy, config } });
-    if (Object.keys(values).length) { await api.putSecrets(p.id, d.id, values); setSecret({}); }
-    toast(`${d.name} settings saved.`);
-    // Try them right away, so a wrong key shows up now and not at the first deploy.
+    if (!Object.keys(values).length) throw new Error(secrets.length === 1 ? `Enter the ${secrets[0]!.label.toLowerCase()} first.` : 'Enter the credentials first.');
+    await api.putSharedSecrets(d.id, values);
+    setSecret({}); loadProviders();
+    toast(`${d.name} is connected for every project.`);
     await test().catch(() => {});
   }
+  if (!secrets.length && !d.connect) return <div className="panel prov-detail"><div className="prov-head"><b>{d.name}</b><span className="chip">{d.tag}</span></div><p className="muted">Nothing to connect. {d.id === 'none' ? 'Tasks stop at the pull request, and you merge and deploy yourself.' : 'Each project sets its own details under its General tab.'}</p></div>;
   return (
     <form className="panel prov-detail" key={d.id} onSubmit={e => e.preventDefault()}>
       <div className="prov-head"><b>{d.name}</b><span className="chip">{d.tag}</span><span className="sp" />
-        {secrets.length > 0 && <span className={cx('chip', connected && 'ok')}>{connected && <span className="dot ok" />}{connected ? 'Connected' : 'Not connected'}</span>}
+        <span className={cx('chip', connected && 'ok')}>{connected && <span className="dot ok" />}{connected ? 'Connected' : 'Not connected'}</span>
       </div>
       {d.status === 'untested' && <p className="hint flush">Not yet tested against a live account. Check the first deploy yourself.</p>}
-      {d.fields.length ? <>
-        {!connected && <ProviderSteps d={d} />}
-        {!connected && <ConnectButton d={d} />}
-        <div className="grid2">
-          {d.fields.map(f => {
-            const id = `pf-${f.key}`, long = f.placeholder?.startsWith('-----');
-            if (!f.secret) return <TextField key={f.key} label={f.label} id={id} mono value={cfg[f.key] ?? ''} placeholder={f.placeholder} spellCheck={false} autoComplete="off" onChange={v => setCfg({ ...cfg, [f.key]: v })} />;
-            const props = { className: 'input mono', id, value: secret[f.key] ?? '', placeholder: stored ? 'Stored. Enter a new one to replace it.' : f.placeholder ?? 'Stored encrypted, never shown again.', spellCheck: false };
-            return (
-              <Field key={f.key} label={f.label} id={id} className={long ? 'span2' : undefined}>
-                {long ? <textarea {...props} rows={3} onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} /> : <input {...props} type="password" autoComplete="off" onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} />}
-              </Field>
-            );
-          })}
-        </div>
-        {secrets.length > 0 && <p className="hint">Secrets are stored encrypted on this server and never shown again.{d.id === 'vercel' ? ' The Hobby plan is for personal, non-commercial projects.' : ''}</p>}
-        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (stored ? 'Save changes' : d.connect ? 'Save' : `Save and connect ${d.name}`) : 'Save'}</Btn>{(connected || d.connect) && <Btn onClick={test}>Test the connection</Btn>}{stored && d.connect && <Btn onClick={async () => { await api.removeSecrets(p.id); setChecks(null); toast(`The stored token is gone. ${d.name} now uses the sign-in of this machine.`); }}>Remove the stored token</Btn>}</div>
-        {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">Saved. This provider has no connection test.</p>)}
-      </> : <p className="muted">Nothing to set up. Tasks stop at the pull request, and you merge and deploy yourself.</p>}
+      {!connected && <ProviderSteps d={d} />}
+      {!connected && <ConnectButton d={d} />}
+      <div className="grid2">
+        {secrets.map(f => {
+          const id = `sf-${f.key}`, long = f.placeholder?.startsWith('-----');
+          const props = { className: 'input mono', id, value: secret[f.key] ?? '', placeholder: stored ? 'Stored. Enter a new one to replace it.' : f.placeholder ?? 'Stored encrypted, never shown again.', spellCheck: false };
+          return (
+            <Field key={f.key} label={d.connect ? `${f.label} (only if you cannot sign in from this machine)` : f.label} id={id} className={long ? 'span2' : undefined}>
+              {long ? <textarea {...props} rows={3} onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} /> : <input {...props} type="password" autoComplete="off" onChange={e => setSecret({ ...secret, [f.key]: e.target.value })} />}
+            </Field>
+          );
+        })}
+      </div>
+      {secrets.length > 0 && <p className="hint">Secrets are stored encrypted on this server and never shown again.{d.id === 'vercel' ? ' The Hobby plan is for personal, non-commercial projects.' : ''}</p>}
+      <div className="below tight">
+        {secrets.length > 0 && <Btn icon="plug" type="submit" onClick={save}>{stored ? 'Replace the stored credentials' : `Save and connect ${d.name}`}</Btn>}
+        <Btn onClick={test}>Test the connection</Btn>
+        {stored && <Btn onClick={async () => { await api.removeSharedSecrets(d.id); loadProviders(); setChecks(null); toast(`The stored ${d.name} credentials are gone.`); }}>Remove the stored credentials</Btn>}
+      </div>
+      {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">This provider has no connection test.</p>)}
+    </form>
+  );
+}
+
+function SharedDeploy() {
+  const ag = useAgents(), { list } = useProviders();
+  const [pick, setPick] = useState<DeployProvider>('vercel');
+  const d = list?.find(x => x.id === pick);
+  return (
+    <div className="page">
+      <PageHead title="Deploy">Connect each place your apps go live once. Every project that deploys there uses the same connection.</PageHead>
+      <div className="form">
+        <section>
+          <ProviderPicker value={pick} onPick={setPick} />
+          {d && <Connection d={d} />}
+          <p className="locked"><Icon n="lock" />Deploy credentials never reach an agent. The runner deploys; {nameOf(ag, 'shipper', 'the shipper')} decides and reports.</p>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- one project ---------- */
+/** Where this project goes live: the provider and its plain details. The connection itself is shared (Deploy tab). */
+function ProjectDeploy({ p, d }: { p: Project; d: Provider }) {
+  const [cfg, setCfg] = useState(p.deploy.config), [checks, setChecks] = useState<DeployCheck[] | null>(null);
+  const cfgKey = JSON.stringify(p.deploy.config), plain = d.fields.filter(f => !f.secret);
+  useEffect(() => { setCfg(JSON.parse(cfgKey) as Record<string, string>); setChecks(null); }, [d.id, cfgKey]);
+  const test = async () => { setChecks(await api.checkDeploy(p.id)); };
+  async function save() {
+    const config = Object.fromEntries(plain.map(f => [f.key, (cfg[f.key] ?? '').trim()]).filter(([, v]) => v));
+    if (JSON.stringify(config) !== cfgKey) await api.patchProject(p.id, { deploy: { ...p.deploy, config } });
+    toast(`${d.name} settings saved.`);
+    await test().catch(() => {});
+  }
+  if (d.id === 'none') return <div className="panel prov-detail"><p className="muted">Nothing to set up. Tasks stop at the pull request, and you merge and deploy yourself.</p></div>;
+  return (
+    <form className="panel prov-detail" key={d.id} onSubmit={e => e.preventDefault()}>
+      <div className="prov-head"><b>{d.name}</b><span className="chip">{d.tag}</span><span className="sp" /><a className="link" href="#/settings/deploy">The {d.name} connection is shared by every project</a></div>
+      {plain.length > 0 && <div className="grid2">{plain.map(f => <TextField key={f.key} label={f.label} id={`pf-${f.key}`} mono value={cfg[f.key] ?? ''} placeholder={f.placeholder} spellCheck={false} autoComplete="off" onChange={v => setCfg({ ...cfg, [f.key]: v })} />)}</div>}
+      <div className="below tight">{plain.length > 0 && <Btn type="submit" onClick={save}>Save</Btn>}<Btn onClick={test}>Test the connection</Btn></div>
+      {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">This provider has no connection test.</p>)}
     </form>
   );
 }
@@ -73,7 +120,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
 type Draft = Pick<Project, 'name' | 'desc' | 'repo' | 'branchMain' | 'branchStaging' | 'gates' | 'budgets' | 'criteria' | 'defaultPreset'>;
 const draftOf = (p: Project): Draft => ({ name: p.name, desc: p.desc, repo: p.repo, branchMain: p.branchMain, branchStaging: p.branchStaging, gates: p.gates, budgets: p.budgets, criteria: p.criteria, defaultPreset: p.defaultPreset });
 
-export default memo(function Settings({ p }: { p: Project }) {
+const General = memo(function General({ p }: { p: Project }) {
   const ag = useAgents(), providers = useProviders().list;
   const [d, setD] = useState(() => draftOf(p));
   const saved = JSON.stringify(draftOf(p));
@@ -97,14 +144,12 @@ export default memo(function Settings({ p }: { p: Project }) {
   );
 
   return (
-    <div className="page">
-      <ProjectHead p={p} tab="settings" />
+    <div>
       <div className="form">
         <section>
-          <h2>Deploy</h2><p>Pick where this project goes live. With Vercel the whole path is hands-free; other providers need credentials once.</p>
+          <h2>Where it goes live</h2><p>Pick where this project is deployed. With Vercel the whole path is hands-free.</p>
           <ProviderPicker value={p.deploy.provider} onPick={id => void api.patchProjectNow(p.id, { deploy: { provider: id, config: {}, connected: false } })} />
-          {provider && <ProviderForm p={p} d={provider} />}
-          <p className="locked"><Icon n="lock" />Deploy credentials never reach an agent. The runner deploys; {shipper} decides and reports.</p>
+          {provider && <ProjectDeploy p={p} d={provider} />}
         </section>
         <section>
           <h2>Environments</h2><p>Task pull requests target staging when it is on, and the production branch otherwise. One provider serves all three.</p>
@@ -171,5 +216,81 @@ export default memo(function Settings({ p }: { p: Project }) {
         <Btn variant="primary" onClick={save}>Save settings</Btn>
       </div>
     </div>
+  );
+});
+
+/** Which optional stages and which guardrails this one project leaves out. Everything is on unless switched off here. */
+function Rules({ p }: { p: Project }) {
+  const ag = useAgents(), guardrails = useList('guardrails');
+  const stagesOff = p.stagesOff ?? [], guardsOff = p.guardrailsOff ?? [];
+  const flip = <T extends string>(list: T[], id: T, on: boolean) => on ? list.filter(x => x !== id) : [...list, id];
+  return (
+    <div className="form">
+      <section>
+        <h2>Crew on this project</h2><p>The stages every task of {p.name} goes through. The optional ones can be left out here; a preset that does not use a stage skips it anyway.</p>
+        <div className="rows">
+          {STAGES.map(s => {
+            const optional = OPTIONAL.includes(s), on = !stagesOff.includes(s);
+            return (
+              <div className="row rule" key={s}>
+                <Avatar id={s} size={28} /><span><b>{ag[s]?.role ?? s}</b><span className="muted small"> {ag[s]?.name}</span></span>
+                <span className="muted small">{optional ? (on ? 'Runs when the preset includes it' : 'Left out on this project') : 'Always runs'}</span>
+                <Switch on={on} disabled={!optional} label={`${ag[s]?.role ?? s} on ${p.name}`} onChange={v => void api.patchProjectNow(p.id, { stagesOff: flip(stagesOff, s, v) })} />
+              </div>
+            );
+          })}
+        </div>
+        <p className="hint">Who each agent is, its model and its skills are shared by every project: <a className="link" href="#/settings/crew">edit the crew</a>.</p>
+      </section>
+      <section>
+        <h2>Guardrails on this project</h2><p>Each rule is enforced in code, outside the model. Switching one off here affects only {p.name}.</p>
+        {guardrails.length ? (
+          <div className="rows">
+            {guardrails.map(g => (
+              <div className="row rule" key={g.id}>
+                <span className="chip">{g.layer}</span><span><b>{g.name}</b></span>
+                <span className="muted small">{g.on ? g.blocks : 'Off for every project'}</span>
+                <Switch on={g.on && !guardsOff.includes(g.id)} disabled={!g.on} label={`${g.name} on ${p.name}`} onChange={v => void api.patchProjectNow(p.id, { guardrailsOff: flip(guardsOff, g.id, v) })} />
+              </div>
+            ))}
+          </div>
+        ) : <Empty panel title="No guardrails are listed on this server." />}
+        <p className="hint">How often each one fired, and the switch for every project at once: <a className="link" href="#/settings/guardrails">all guardrails</a>.</p>
+      </section>
+    </div>
+  );
+}
+
+/* ---------- the page ---------- */
+export default memo(function Settings({ parts }: { parts: string[] }) {
+  const projects = useList('projects');
+  const inProject = parts[0] === 'p', project = inProject ? projects.find(x => x.id === parts[1]) : undefined;
+  const tab = inProject ? (PROJECT_TABS.some(t => t[0] === parts[2]) ? parts[2]! : 'general') : APP_TABS.some(t => t[0] === parts[0]) ? parts[0]! : 'deploy';
+  const pid = project?.id ?? projects[0]?.id;
+  let body: ReactNode;
+  if (inProject) {
+    body = !project ? <div className="page"><Empty panel title="There is no such project.">Pick one above.</Empty></div>
+      : <div className="page"><PageHead title={`${project.name}: ${PROJECT_TABS.find(t => t[0] === tab)![1].toLowerCase()}`} />{tab === 'direction' ? <Direction p={project} /> : tab === 'automations' ? <Automations p={project} /> : tab === 'rules' ? <Rules p={project} /> : <General p={project} />}</div>;
+  } else body = tab === 'crew' ? <Crew /> : tab === 'guardrails' ? <Guardrails /> : tab === 'evals' ? <Evals /> : <SharedDeploy />;
+  return (
+    <>
+      <nav className="set-nav" aria-label="Settings sections">
+        <div className="set-row">
+          <span className="set-label">Every project</span>
+          {APP_TABS.map(([id, label]) => <a key={id} href={`#/settings/${id}`} aria-current={!inProject && tab === id ? 'page' : undefined}>{label}</a>)}
+        </div>
+        <div className="set-row">
+          {projects.length ? <>
+            <select className="input auto set-label" aria-label="Project" value={project?.id ?? ''} onChange={e => go(`/settings/p/${e.target.value}/${inProject ? tab : 'general'}`)}>
+              {!project && <option value="">One project</option>}
+              {projects.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            {PROJECT_TABS.map(([id, label]) => <a key={id} href={`#/settings/p/${pid}/${id}`} aria-current={inProject && tab === id ? 'page' : undefined}>{label}</a>)}
+          </> : <span className="set-label">One project</span>}
+          {!projects.length && <a href="#/new">Create a project first</a>}
+        </div>
+      </nav>
+      {body}
+    </>
   );
 });

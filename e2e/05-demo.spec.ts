@@ -12,6 +12,6 @@ test('the demo replays LED-14 until it reaches Review', async ({ page }) => {
   await expect(page.getByRole('radiogroup', { name: 'Round' }).getByRole('radio')).toHaveText(['v1', 'v2']);
   await expect(page.getByRole('button', { name: 'Approve and ship' })).toBeVisible();
   // The deploy forms are answered from the recording, not a server.
-  await page.goto(`${DEMO}/#/p/ledger/settings`);
+  await page.goto(`${DEMO}/#/settings/p/ledger/general`);
   await expect(page.getByRole('group', { name: 'Deploy provider' }).getByRole('button')).toHaveCount(10);
 });

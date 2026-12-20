@@ -16,18 +16,19 @@ import { Btn, Empty, Icon, Logo, PageHead, Seg, Skeleton, TextField, Tick, Tips 
 import type { IconName } from './components/ui.tsx';
 import { Activity } from './views/Activity.tsx';
 import { Dashboard } from './views/Dashboard.tsx';
-import { Inbox } from './views/Inbox.tsx';
 import { NewProject } from './views/New.tsx';
-import { Automations, Board, Docs } from './views/Project.tsx';
+import { Board } from './views/Project.tsx';
 import { Run } from './views/Run.tsx';
 
 // Screens that are rarely the first one stay out of the first download. They are fetched once the app is idle,
 // so opening one later does not flash a placeholder.
-const LATER = [() => import('./views/Crew.tsx'), () => import('./views/Evals.tsx'), () => import('./views/Guardrails.tsx'), () => import('./views/Settings.tsx'), () => import('./views/Stats.tsx')] as const;
-const Crew = lazy(LATER[0]), Evals = lazy(LATER[1]), Guardrails = lazy(LATER[2]), Settings = lazy(LATER[3]), Stats = lazy(LATER[4]);
+const LATER = [() => import('./views/Settings.tsx'), () => import('./views/Stats.tsx')] as const;
+const Settings = lazy(LATER[0]), Stats = lazy(LATER[1]);
 
-const NAV: [string, IconName, string][] = [['/dashboard', 'home', 'Dashboard'], ['/inbox', 'inbox', 'Inbox'], ['/activity', 'activity', 'Activity'], ['/crew', 'crew', 'Crew'], ['/guardrails', 'shield', 'Guardrails'], ['/evals', 'flask', 'Evals'], ['/stats', 'stats', 'Stats']];
-const JUMP: Record<string, string> = { d: '/dashboard', i: '/inbox', a: '/activity', c: '/crew', g: '/guardrails', e: '/evals', s: '/stats' };
+const NAV: [string, IconName, string][] = [['/dashboard', 'home', 'Dashboard'], ['/activity', 'activity', 'Activity'], ['/stats', 'stats', 'Stats']];
+const JUMP: Record<string, string> = { d: '/dashboard', i: '/dashboard', a: '/activity', c: '/settings/crew', g: '/settings/guardrails', e: '/settings/evals', s: '/stats' };
+/** Addresses from before the settings moved to one place still work. */
+const MOVED: Record<string, string> = { '/inbox': '/dashboard', '/crew': '/settings/crew', '/guardrails': '/settings/guardrails', '/evals': '/settings/evals', '/settings': '/settings/deploy' };
 const VERBS = ([1, 2, 3] as const).map(n => [n, VERB[n], `Press ${n}`] as const);
 const EMPTY: never[] = [];
 /** The level control only means something where agent lines are listed. */
@@ -35,7 +36,7 @@ const hasLevels = (path: string) => /^\/(run\/|activity)/.test(path);
 
 const Sidebar = memo(function Sidebar({ route, open }: { route: Route; open: boolean }) {
   rendered('Sidebar');
-  const projects = useList('projects'), asking = useOpenQuestions().length;
+  const projects = useList('projects');
   const busy = useStore(s => derive('projects:running', s.snap?.tasks ?? EMPTY, l => [...new Set(l.filter(t => t.state === 'Running').map(t => t.projectId))]));
   const meta = useStore(s => s.snap?.meta);
   const nav = useRef<HTMLElement>(null);
@@ -52,13 +53,13 @@ const Sidebar = memo(function Sidebar({ route, open }: { route: Route; open: boo
       </a>
       <div className="nav">
         {NAV.map(([h, icon, label]) => (
-          <a key={h} href={`#${h}`} aria-current={on(h)}><Icon n={icon} /><span>{label}</span>{h === '/inbox' && asking > 0 && <span className="count" aria-label={`${asking} open`}><Tick v={asking} /></span>}</a>
+          <a key={h} href={`#${h}`} aria-current={on(h)}><Icon n={icon} /><span>{label}</span></a>
         ))}
         <h2>Projects</h2>
         {projects.map(p => (
           <a key={p.id} href={`#/p/${p.id}`} aria-current={on(`/p/${p.id}`)}><span className="pk" aria-hidden="true">{p.name[0]}</span><span>{p.name}</span>{busy.includes(p.id) && <span className="live" role="img" aria-label="A task is running" title="A task is running" />}</a>
         ))}
-        <a href="#/new" aria-current={on('/new')}><Icon n="plus" /><span>New project</span></a>
+        <a href="#/new" className="new-project" aria-current={on('/new')}><Icon n="plus" /><span>New project</span></a>
       </div>
       <div className="side-foot"><span className={`dot ${status[0]}`} /><span>{status[1]}</span></div>
     </nav>
@@ -66,7 +67,9 @@ const Sidebar = memo(function Sidebar({ route, open }: { route: Route; open: boo
 });
 
 function Top({ crumb, levels }: { crumb: ReactNode; levels: boolean }) {
-  const verbosity = useStore(s => s.verbosity), theme = useStore(s => s.theme), chat = useStore(s => s.chat);
+  const verbosity = useStore(s => s.verbosity), theme = useStore(s => s.theme), chat = useStore(s => s.chat), asking = useOpenQuestions().length;
+  // The bell is the one place that says someone is waiting for you, on every screen. It leads to the questions.
+  const toQuestions = () => { go('/dashboard'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.q')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); };
   return (
     <header className="top">
       <Btn variant="ghost" iconOnly icon="menu" className="only-phone" aria-label="Open menu" onClick={() => set({ side: true })} />
@@ -74,8 +77,10 @@ function Top({ crumb, levels }: { crumb: ReactNode; levels: boolean }) {
       {levels && <Seg className="hide-phone" label="How much agents show" value={verbosity} options={VERBS} onChange={v => set({ verbosity: v })} />}
       <Btn className="hide-phone" icon="search" aria-label="Search, Control K" onClick={() => set({ palette: true })}><span className="muted">Search</span><kbd>Ctrl K</kbd></Btn>
       <Btn variant="ghost" iconOnly icon="search" className="only-phone" aria-label="Search" onClick={() => set({ palette: true })} />
+      <Btn variant="ghost" iconOnly icon="bell" className={cx('bell', asking > 0 && 'on')} aria-label={asking ? `${asking} ${asking === 1 ? 'question needs' : 'questions need'} your answer` : 'Nothing needs your answer'} title={asking ? 'Answer the crew' : 'Nothing needs your answer'} onClick={toQuestions}>{asking > 0 && <span className="badge"><Tick v={asking} /></span>}</Btn>
       <Btn variant="ghost" iconOnly icon={theme === 'dark' ? 'sun' : 'moon'} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => set({ theme: theme === 'dark' ? 'light' : 'dark' })} />
       <Btn variant={chat ? undefined : 'ghost'} iconOnly icon="chat" aria-label="Chat with the chief of staff" aria-pressed={chat} title="Press c" onClick={() => set({ chat: !chat })} />
+      <a className="btn ghost icon" href="#/settings" aria-label="Settings" title="Settings"><Icon n="gear" /></a>
     </header>
   );
 }
@@ -140,24 +145,31 @@ export function App() {
   if (a === 'p') {
     if (!project) { el = <Problem title="Not found" what={`There is no project called ${b ?? ''}.`}><a className="link" href="#/dashboard">Back to the dashboard</a></Problem>; crumb = 'Not found'; title = 'Not found'; }
     else {
-      const tab = c === 'docs' || c === 'automations' || c === 'settings' ? c : 'board';
-      el = tab === 'docs' ? <Docs p={project} /> : tab === 'automations' ? <Automations p={project} /> : tab === 'settings' ? <Settings p={project} /> : <Board p={project} />;
-      crumb = tab === 'board' ? <><a href="#/dashboard">Projects</a><span className="faint">/</span><span>{project.name}</span></> : <><a href={`#/p/${project.id}`}>{project.name}</a><span className="faint">/</span><span>{tab === 'docs' ? 'Docs' : tab === 'automations' ? 'Automations' : 'Settings'}</span></>;
-      title = tab === 'board' ? project.name : `${project.name}, ${tab}`;
+      el = <Board p={project} />;
+      crumb = <><a href="#/dashboard">Projects</a><span className="faint">/</span><span>{project.name}</span></>;
+      title = project.name;
       ctx = { label: project.name, projectId: project.id };
     }
+  } else if (a === 'settings') {
+    el = <Settings parts={route.parts.slice(1)} />;
+    crumb = 'Settings'; title = 'Settings';
   } else if (a === 'run' && b) {
     el = <Run id={b} key={b} />;
     crumb = <>{project && <><a href={`#/p/${project.id}`}>{project.name}</a><span className="faint">/</span></>}<span className="mono">{b}</span></>;
     title = b;
     if (task) ctx = { label: `${project?.name ?? ''} / ${task.id}`, projectId: task.projectId, taskId: task.id };
   } else {
-    const V: Record<string, [ReactNode, string]> = { new: [<NewProject />, 'New project'], inbox: [<Inbox />, 'Inbox'], activity: [<Activity />, 'Activity'], crew: [<Crew />, 'Crew'], guardrails: [<Guardrails />, 'Guardrails'], evals: [<Evals />, 'Evals'], stats: [<Stats />, 'Stats'] };
+    const V: Record<string, [ReactNode, string]> = { new: [<NewProject />, 'New project'], activity: [<Activity />, 'Activity'], stats: [<Stats />, 'Stats'] };
     [el, title] = V[a ?? ''] ?? [<Dashboard />, 'Dashboard'];
     crumb = title;
   }
 
   useEffect(() => { document.title = `${title} - Bytery`; }, [title]);
+  // Old addresses: the project tabs and the screens that became settings tabs.
+  useEffect(() => {
+    const to = MOVED[route.path] ?? (a === 'p' && b && c ? `/settings/p/${b}/${c === 'settings' ? 'general' : c === 'docs' ? 'direction' : c}` : null);
+    if (to) location.replace('#' + to);
+  }, [route.path, a, b, c]);
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => LATER.forEach(load => void load().catch(() => {})), 1500);

@@ -22,7 +22,7 @@ export function memSecrets(): Secrets {
     save: (p, provider, values) => { m.set(`${p}/${provider}`, values); },
     load: (p, provider) => m.get(`${p}/${provider}`) ?? {},
     has: (p, provider) => m.has(`${p}/${provider}`),
-    remove: p => { for (const k of [...m.keys()]) if (k.startsWith(`${p}/`)) m.delete(k); },
+    remove: (p, provider) => { for (const k of [...m.keys()]) if (provider ? k === `${p}/${provider}` : k.startsWith(`${p}/`)) m.delete(k); },
   };
 }
 

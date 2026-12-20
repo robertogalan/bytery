@@ -59,6 +59,10 @@ export interface Project {
     connected: boolean;
   };
   direction: string;
+  /** Optional stages this project leaves out (security, tester, reviewer, qa). Absent means none. */
+  stagesOff?: StageId[];
+  /** Guardrails switched off for this project only, on top of the ones switched off for every project. */
+  guardrailsOff?: string[];
   criteria: Criterion[];
   defaultPreset: string;
   url: string;

@@ -119,7 +119,7 @@ export const Run = memo(function Run({ id }: { id: string }) {
           {(task.state === 'Review' || task.state === 'Done') && <Btn onClick={() => setFb(fb == null ? '' : null)} aria-expanded={fb != null}>Send feedback</Btn>}
           {task.state === 'Review' && <Btn variant="primary" icon="check" onClick={() => api.approve(id).then(() => toast(`${id} approved. ${nameOf(ag, 'shipper', 'The shipper')} is shipping it.`))}>Approve and ship</Btn>}
           {task.state === 'Blocked' && <>{steerBtn('retry', 'retry', 'Retry this stage')}{steerBtn('budget', 'bolt', 'Raise the budget')}</>}
-          {task.state === 'Blocked' && question && <a className="btn primary" href="#/inbox"><Icon n="inbox" />Answer in the Inbox</a>}
+          {task.state === 'Blocked' && question && <a className="btn primary" href="#/dashboard"><Icon n="bell" />Answer the question</a>}
           {(task.state === 'Inbox' || task.state === 'Planned') && <Btn variant="primary" icon="play" onClick={() => move('Queued', `${id} is in the queue`)}>Queue it</Btn>}
           {task.state === 'Queued' && <Btn icon="x" onClick={() => move('Planned', `${id} is out of the queue`)}>Remove from the queue</Btn>}
           {task.state !== 'Running' && <Btn variant="ghost" onClick={async () => { if (!confirm(`Delete ${id}? Its run and its history are removed. The branch stays in the repository.`)) return; await api.deleteTask(id); toast(`${id} deleted`); location.hash = `#/p/${task.projectId}`; }}>Delete</Btn>}

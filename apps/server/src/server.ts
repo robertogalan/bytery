@@ -13,10 +13,12 @@ import type { DeployProvider, ServerMessage, Snapshot } from '@bytery/core';
 import { runEvals } from '@bytery/evals';
 import type { RunEvalsOpts } from '@bytery/evals';
 import { createChat } from './chat.ts';
-import { UserError } from './engine.ts';
+import { OPTIONAL_STAGES, UserError } from './engine.ts';
+import type { Project, StageId } from '@bytery/core';
 import { checkRepo } from './git.ts';
 import type { Engine } from './engine.ts';
 import type { Secrets } from './ports.ts';
+import { APP_SECRETS, credsFor, hasCreds } from './ports.ts';
 import { buildRecording } from './recording.ts';
 import { installSkill } from './skills.ts';
 import type { Store } from './store.ts';
@@ -54,6 +56,7 @@ const S = {
     autonomy: z.enum(['each-stage', 'before-ship', 'low-risk', 'full-auto']),
     deploy: z.object({ provider: z.enum(PROVIDERS), config: z.record(z.string(), z.string()) }).partial(),
     direction: z.string(),
+    stagesOff: z.array(z.enum(OPTIONAL_STAGES as [StageId, ...StageId[]])), guardrailsOff: z.array(z.string().max(60)).max(40),
     criteria: z.array(z.object({ id: z.string().optional(), text: z.string().min(1), hits: z.number().default(0), fixed: z.number().default(0) })),
     defaultPreset: presetId, url: z.string(), health: z.enum(['ok', 'pending', 'failed', 'unknown']),
   }).partial(),
@@ -144,7 +147,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/health', async () => ({ ok: true, version: VERSION }));
   app.get('/api/state', async () => store.snapshot(meta));
   // The UI builds its deploy forms from this, so field names live in one place (deploy.ts).
-  app.get('/api/providers', async () => DEPLOY_PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields, connect: !!p.connect })));
+  app.get('/api/providers', async () => DEPLOY_PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields, connect: !!p.connect, shared: secrets.has(APP_SECRETS, p.id) })));
   app.post('/api/providers/:id/connect', async req => {
     const p = DEPLOY_PROVIDERS.find(x => x.id === id(req));
     if (!p?.connect) throw new UserError('This provider has no sign-in to start.', 404);
@@ -173,7 +176,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const provider = deploy.provider ?? cur.deploy.provider;
       if (deploy.config) onlyFields(provider, deploy.config, false);
       // `connected` is the server's to say: it is true only when credentials are stored.
-      next.deploy = { provider, config: deploy.config ?? cur.deploy.config, connected: secrets.has(cur.id, provider) };
+      next.deploy = { provider, config: deploy.config ?? cur.deploy.config, connected: hasCreds(secrets, cur.id, provider) };
     }
     const saved = store.put('projects', next);
     if (deploy) engine.settingsChanged(cur.id);
@@ -192,14 +195,38 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.delete('/api/projects/:id/secrets', async req => {
     const p = need(store.get('projects', id(req)), 'project');
     secrets.remove(p.id);
-    store.put('projects', { ...p, deploy: { ...p.deploy, connected: false } });
+    store.put('projects', { ...p, deploy: { ...p.deploy, connected: hasCreds(secrets, p.id, p.deploy.provider) } });
     engine.settingsChanged(p.id);
     return { ok: true };
+  });
+  // Credentials every project shares. A project keeps its own only when it needs different ones.
+  const shared = (provider: DeployProvider) => {
+    for (const p of store.all('projects')) if (p.deploy.provider === provider) { store.put('projects', { ...p, deploy: { ...p.deploy, connected: hasCreds(secrets, p.id, provider) } }); engine.settingsChanged(p.id); }
+    return { ok: true };
+  };
+  app.put('/api/secrets', async req => {
+    const { provider, values } = S.secrets.parse(req.body);
+    onlyFields(provider, values, true);
+    secrets.save(APP_SECRETS, provider, values);
+    return shared(provider);
+  });
+  app.delete('/api/secrets/:id', async req => {
+    const provider = z.enum(PROVIDERS).parse(id(req));
+    secrets.remove(APP_SECRETS, provider);
+    return shared(provider);
+  });
+  /** Tries the shared connection of a provider, with no project in play. */
+  app.post('/api/providers/:id/check', async req => {
+    const provider = DEPLOY_PROVIDERS.find(x => x.id === id(req));
+    if (!provider) throw new UserError('No such provider.', 404);
+    if (!provider.check) return [];
+    const blank = { id: '', name: '', deploy: { provider: provider.id, config: {}, connected: false }, repo: '', branchMain: 'main' } as unknown as Project;
+    return (await provider.check({ project: blank, cwd: dataDir, branch: 'main', env: 'preview', sha: '', secrets: credsFor(secrets, APP_SECRETS, provider.id), log: () => {} })).filter(c => !/project "/.test(c.label));
   });
   app.post('/api/projects/:id/deploy/check', async req => {
     const p = need(store.get('projects', id(req)), 'project'), provider = DEPLOY_PROVIDERS.find(x => x.id === p.deploy.provider)!;
     if (!provider.check) return [];
-    const checks = await provider.check({ project: p, cwd: engine.repoOf(p.id), branch: p.branchMain, env: 'preview', sha: '', secrets: secrets.has(p.id, p.deploy.provider) ? secrets.load(p.id, p.deploy.provider) : {}, log: () => {} });
+    const checks = await provider.check({ project: p, cwd: engine.repoOf(p.id), branch: p.branchMain, env: 'preview', sha: '', secrets: credsFor(secrets, p.id, p.deploy.provider), log: () => {} });
     // A connection that now works settles the open deploy question, the same as saving new settings does.
     if (checks.length && checks.every(c => c.ok)) engine.settingsChanged(p.id);
     return checks;

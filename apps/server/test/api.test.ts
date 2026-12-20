@@ -234,6 +234,26 @@ describe('deploy credentials', () => {
     expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
     expect(w.deps.secrets.has('ledger', 'vercel')).toBe(false);
   });
+
+  it('shared credentials serve every project, and a project marks itself connected through them', async () => {
+    await call('DELETE', '/api/projects/ledger/secrets');
+    await call('PATCH', '/api/projects/ledger', { deploy: { provider: 'vercel' } });
+    expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
+    expect((await call('PUT', '/api/secrets', { provider: 'vercel', values: { token: 'shared' } })).body).toEqual({ ok: true });
+    expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(true);
+    expect(((await call('GET', '/api/providers')).body as { id: string; shared: boolean }[]).find(x => x.id === 'vercel')!.shared).toBe(true);
+    // A key the provider does not take is refused here too.
+    expect((await call('PUT', '/api/secrets', { provider: 'vercel', values: { nope: 'x' } })).status).toBe(400);
+    expect((await call('DELETE', '/api/secrets/vercel')).body).toEqual({ ok: true });
+    expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
+  });
+
+  it('a project can leave out optional stages and guardrails, and nothing else', async () => {
+    expect((await call('PATCH', '/api/projects/ledger', { stagesOff: ['qa'], guardrailsOff: ['diff-patterns'] })).status).toBe(200);
+    expect(w.store.get('projects', 'ledger')).toMatchObject({ stagesOff: ['qa'], guardrailsOff: ['diff-patterns'] });
+    expect((await call('PATCH', '/api/projects/ledger', { stagesOff: ['builder'] })).status).toBe(400);
+    await call('PATCH', '/api/projects/ledger', { stagesOff: [], guardrailsOff: [] });
+  });
 });
 
 describe('crew, guardrails, skills, autopilot', () => {

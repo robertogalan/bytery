@@ -2,6 +2,7 @@
 import { STAGES, presetById } from './core.ts';
 import type { Agent, AgentId, Automation, Model, StageId, Step, StepStatus, Task, Who } from './core.ts';
 import { SUPPORT } from './core.ts';
+import { get } from './store.ts';
 
 export type NodeStatus = StepStatus | 'prev';
 export const VERB = ['', 'Headlines', 'Key exchanges', 'Full'] as const;
@@ -78,7 +79,7 @@ export function statusOf(task: Task, steps: Step[], round: number, stage: StageI
   // The task can be handed to a stage a moment before that stage's step row exists.
   if (task.state === 'Running' && task.at === stage && round === Math.max(1, task.round)) return 'running';
   const runs = presetById(task.preset).runs;
-  if (!runs.includes(stage)) return 'skip';
+  if (!runs.includes(stage) || get().snap?.projects.find(p => p.id === task.projectId)?.stagesOff?.includes(stage)) return 'skip';
   // A loop-back restarts at the Builder, so anything before it keeps its result from the first round.
   if (round > 1 && runs.includes('builder') && STAGES.indexOf(stage) < STAGES.indexOf('builder')) return 'prev';
   return 'pending';

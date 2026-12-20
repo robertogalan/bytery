@@ -7,7 +7,7 @@ import { api } from './api.ts';
 import { Btn, Skeleton } from './components/ui.tsx';
 
 export interface ProviderField { key: string; label: string; secret: boolean; placeholder?: string }
-export interface Provider { id: DeployProvider; name: string; tag: string; note: string; status: 'ready' | 'untested' | 'planned'; fields: ProviderField[]; steps?: string[]; connect?: boolean }
+export interface Provider { id: DeployProvider; name: string; tag: string; note: string; status: 'ready' | 'untested' | 'planned'; fields: ProviderField[]; steps?: string[]; connect?: boolean; shared?: boolean }
 export interface DeployCheck { label: string; ok: boolean; fix?: string }
 
 /** How to get the credentials, in order. New users skip a form they do not understand, so the steps sit right above it. */
@@ -30,7 +30,7 @@ export const CheckList = ({ checks }: { checks: DeployCheck[] }) => (
 );
 
 let loading = false;
-function loadProviders() {
+export function loadProviders() {
   if (loading) return;
   loading = true;
   set({ providersError: '' });
