@@ -38,7 +38,7 @@ A = {
     "gates": ("Atari 520ST: light grey wedge-shaped keyboard computer with a row of slanted diamond-shaped function keys along the top", "", "cool grey"),
     "explorer": ("TRS-80 Model 100 portable computer from 1983: a slim cream-white slab the size of a notebook with black keys", "Its small built-in LCD strip across the top is blank pale grey-green. ", "sandy khaki"),
     "reviewer": ("Amstrad CPC 464: long dark charcoal-grey keyboard computer with a built-in cassette tape deck with a clear lid and a row of tape buttons on its right side, grey keys with a few bright red, green and blue keys among them (red ESC key, green small Enter key, blue Enter and Control keys)", "It has a cassette tape deck and no floppy disk drive. ", "oxblood maroon"),
-    "scribe": ("Amstrad CPC 464: long dark grey keyboard computer with a built-in cassette tape deck on its right side and red, green and blue colored keys among the grey ones", "", "olive green"),
+    "scribe": ("Acorn BBC Micro Model B: cream case with black keys and a strip of bright red function keys along the top row", "", "olive green"),
     "designer": ("Tandy TRS-80 Color Computer 2: compact white keyboard computer with a ventilation grille across the top and a cartridge slot on its right side", "", "magenta pink"),
     "dispatcher": ("Commodore 128: wide flat light-beige computer with a full keyboard, a numeric keypad on the right and a top row of grey function keys", "", "indigo"),
     # spares for custom roles

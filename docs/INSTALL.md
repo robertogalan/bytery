@@ -13,7 +13,7 @@ subscription. There are no accounts and nothing is hosted for you.
 ## Run it on your laptop
 
 ```bash
-git clone https://github.com/robertogalan/bytery-app.git bytery
+git clone https://github.com/robertogalan/bytery.git
 cd bytery
 npm install
 npm run build      # builds the web app once

@@ -73,10 +73,12 @@ interface Ctx {
   criteriaHit: string[];
   /** The commit that took this task's merge out of the base branch after a failed release. */
   reverted: string | null;
+  /** The task whose unshipped branch this one started from. It ships first. */
+  onto: string | null;
 }
 const DAY = 86_400_000;
 const GATE_TIMEOUT = 600_000;
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null };
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, onto: null };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
@@ -256,6 +258,7 @@ export function createEngine(deps: EngineDeps) {
       `Project: ${project.name}${project.stack ? ` (${project.stack})` : ''}`,
       `Round: ${task.round}`,
       `Preset: ${preset.name}. ${preset.instructions}`,
+      ctxOf(task.id).onto && `This task builds on ${ctxOf(task.id).onto}: its work is already in this worktree. Add to it, do not redo it.`,
       `## Intent\n${task.intent}`,
       `## Acceptance criteria\n${list(task.criteria.map(c => c.text))}`,
       project.direction && `## Project direction\n${project.direction}`,
@@ -780,6 +783,22 @@ export function createEngine(deps: EngineDeps) {
     return { ok: true, reason: '' };
   }
 
+  /** The unshipped task this one is stacked on, if any. */
+  const waitsOn = (id: string): string | null => { const o = ctxOf(id).onto, t = o ? store.get('tasks', o) : null; return t && t.state !== 'Done' ? t.id : null; };
+
+  /** Removes a task for good: its run, rows and worktree. The branch stays in the clone. */
+  async function deleteTask(id: string) {
+    const task = store.get('tasks', id);
+    if (!task) throw new UserError('No such task.', 404);
+    if (shipping.has(id)) throw new UserError('This task is shipping. Wait for it to finish.', 409);
+    const slot = active.get(id);
+    if (slot) { slot.why = 'stop'; slot.ac.abort(); }
+    while (active.has(id)) await new Promise(r => setTimeout(r, 20));
+    store.removeTask(id);
+    await git.removeWorktree(repoOf(task.projectId), wtOf(id)).catch(() => {});
+    pump();
+  }
+
   /** Merges the task into its base branch, then releases. */
   const ship = (task: Task, env: Env) => locked(task.projectId, async (): Promise<{ ok: boolean; reason: string }> => {
     const ctx = ctxOf(task.id), project = P(task.projectId), at = atTask(task, 'shipper');
@@ -843,7 +862,8 @@ export function createEngine(deps: EngineDeps) {
     await git.snapshot(env.wt, id).catch(() => {});
     // full-auto ships anything, low-risk ships Low only, before-ship and each-stage always stop in Review.
     const auto = project.autonomy === 'full-auto' || (project.autonomy === 'low-risk' && task.risk === 'Low');
-    if (ships && auto && !task.askShip && !deployTrouble(project.id)) {
+    const below = waitsOn(id);
+    if (ships && auto && !task.askShip && !deployTrouble(project.id) && !below) {
       const r = await ship(task, env);
       if (!r.ok) return loopBack(id, r.reason);
       say(atTask(task, 'shipper'), 'shipper', 'handoff', 1, task.risk === 'Low' ? 'Low risk, so I shipped it without asking.' : `Full auto is on, so I shipped this ${task.risk.toLowerCase()} risk change without asking.`);
@@ -852,7 +872,7 @@ export function createEngine(deps: EngineDeps) {
       return false;
     }
     await scribe(T(id), env);
-    store.patch('tasks', id, { state: 'Review', needs: ships && deployTrouble(project.id) ? 'Ready. Shipping waits for the deploy settings to be fixed.' : null });
+    store.patch('tasks', id, { state: 'Review', needs: !ships ? null : deployTrouble(project.id) ? 'Ready. Shipping waits for the deploy settings to be fixed.' : below ? `Ready. It builds on ${below}, so ship that one first.` : null });
     say(atTask(task), 'system', 'system', 1, ships ? `${id} is ready for your review.` : `${id} is finished. Its report is in the log.`);
     store.toast(`${id} is ready for review.`);
     return false;
@@ -863,6 +883,8 @@ export function createEngine(deps: EngineDeps) {
     if (!task) throw new UserError('No such task.', 404);
     if (task.state !== 'Review') throw new UserError('Only a task in Review can be approved.', 409);
     if (shipping.has(id)) throw new UserError('This task is already shipping.', 409);
+    const below = waitsOn(id);
+    if (below) throw new UserError(`Ship ${below} first. ${id} builds on it.`, 409);
     const trouble = P(task.projectId).deploy.provider !== 'none' && deployTrouble(task.projectId);
     if (trouble) throw new UserError(`Fix the deploy settings first. ${trouble.short}`, 409);
     shipping.add(id);
@@ -890,8 +912,18 @@ export function createEngine(deps: EngineDeps) {
       const staging = project.branchStaging && await git.baseRef(repoDir, project.branchStaging) ? project.branchStaging : null;
       ctx = setCtx(task.id, { base: staging ?? project.branchMain });
     }
-    const base = await git.baseRef(repoDir, ctx.base) ?? 'HEAD';
     const branch = `bytery/${task.id.toLowerCase()}`;
+    // Work that is finished but not shipped yet is what the next task builds on. Without this, every task of a plan would
+    // start from the same empty base and build its own copy of the app.
+    if (task.round === 0 && !task.branch && !presetById(task.preset).readOnly) {
+      const before = store.all('tasks').filter(t => t.projectId === project.id && t.id !== task.id && t.state === 'Review' && t.branch && !presetById(t.preset).readOnly && ctxOf(t.id).base === ctx.base)
+        .sort((a, b) => a.updatedAt - b.updatedAt).at(-1);
+      if (before) { ctx = setCtx(task.id, { onto: before.id }); say(atTask(task), 'system', 'system', 1, `${task.id} builds on ${before.id}, which is waiting in Review.`); }
+    }
+    // The diff of a stacked task is taken against the task below it, until that one has shipped.
+    const below = ctx.onto ? store.get('tasks', ctx.onto) : null;
+    const from = below && below.state !== 'Done' && below.branch ? below.branch : ctx.base;
+    const base = await git.baseRef(repoDir, from) ?? await git.baseRef(repoDir, ctx.base) ?? 'HEAD';
     const lost = !existsSync(wt) && task.round > 0;
     await git.addWorktree(repoDir, wt, branch, base);
     // A worktree that went missing comes back from the last snapshot.
@@ -1257,7 +1289,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   return {
-    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, dismiss, settingsChanged, triage, moveTask, detail, pump, repoOf, wtOf, withSlot,
+    fileTasks, createProject, deleteProject, deleteTask, promote, steer, sendBack, approve, answer, dismiss, settingsChanged, triage, moveTask, detail, pump, repoOf, wtOf, withSlot,
     /** Free-form model call for the chat sidebar. */
     runAgent,
     /** Called once a day by the automations loop. Level 3 detail and run folders are kept for 30 days after the work is over. */

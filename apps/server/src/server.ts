@@ -226,6 +226,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (task.state === 'Running') throw new UserError('The task is running. Stop it or wait for it first.', 409);
     return engine.sendBack(task.id, S.feedback.parse(req.body).text);
   });
+  app.delete('/api/tasks/:id', async req => { await engine.deleteTask(id(req)); return { ok: true }; });
   app.post('/api/tasks/:id/approve', async req => engine.approve(id(req)));
   app.post('/api/questions/:id/answer', async req => { const b = S.answer.parse(req.body); return engine.answer(id(req), b.choice, b.text); });
   app.post('/api/questions/:id/dismiss', async req => engine.dismiss(id(req)));

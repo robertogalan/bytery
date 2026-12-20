@@ -4,7 +4,7 @@
 # It changes nothing outside that folder and starts nothing.
 set -eu
 
-REPO="https://github.com/robertogalan/bytery-app.git"
+REPO="https://github.com/robertogalan/bytery.git"
 DIR="${BYTERY_DIR:-bytery}"
 
 say() { printf '%s\n' "$*"; }

@@ -122,6 +122,7 @@ export const Run = memo(function Run({ id }: { id: string }) {
           {task.state === 'Blocked' && question && <a className="btn primary" href="#/inbox"><Icon n="inbox" />Answer in the Inbox</a>}
           {(task.state === 'Inbox' || task.state === 'Planned') && <Btn variant="primary" icon="play" onClick={() => move('Queued', `${id} is in the queue`)}>Queue it</Btn>}
           {task.state === 'Queued' && <Btn icon="x" onClick={() => move('Planned', `${id} is out of the queue`)}>Remove from the queue</Btn>}
+          {task.state !== 'Running' && <Btn variant="ghost" onClick={async () => { if (!confirm(`Delete ${id}? Its run and its history are removed. The branch stays in the repository.`)) return; await api.deleteTask(id); toast(`${id} deleted`); location.hash = `#/p/${task.projectId}`; }}>Delete</Btn>}
         </div>
       </div>
       {fb != null && (

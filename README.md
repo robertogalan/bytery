@@ -35,7 +35,7 @@ cd bytery && npm start
 Or step by step:
 
 ```bash
-git clone https://github.com/robertogalan/bytery-app.git bytery
+git clone https://github.com/robertogalan/bytery.git
 cd bytery
 npm install
 npm run build
@@ -62,7 +62,7 @@ Running it on a server, settings, updating and backups: [docs/INSTALL.md](docs/I
 | QA | Amiga | Amiga 500 | Checks every criterion with evidence |
 | Chief of staff | C64 | Commodore 64 | Answers the crew first so fewer questions reach you |
 | Explorer | Model 100 | TRS-80 Model 100 | Maps unfamiliar repositories, traces bugs |
-| Scribe | Amstrad | Amstrad CPC 464 | Keeps the decisions log |
+| Scribe | Beeb | Acorn BBC Micro | Keeps the decisions log |
 | Designer | Tandy | Tandy Color Computer 2 | Helps on interface work |
 | Dispatcher | C128 | Commodore 128 | Runs the automations |
 

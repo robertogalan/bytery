@@ -52,6 +52,7 @@ export const api = {
   patchTask: (id: string, patch: { state?: Column; position?: number; snoozed?: string | null; pri?: Task['pri']; title?: string }) => land('tasks', req<Task>('PATCH', `/api/tasks/${id}`, patch)),
   steer: (id: string, how: SteerAction) => land('tasks', req<Task>('POST', `/api/tasks/${id}/steer`, { how })),
   feedback: (id: string, text: string) => land('tasks', req<Task>('POST', `/api/tasks/${id}/feedback`, { text })),
+  deleteTask: (id: string) => req<{ ok: true }>('DELETE', `/api/tasks/${id}`).then(r => { apply({ t: 'remove', k: 'tasks', id }); return r; }),
   approve: (id: string) => land('tasks', req<Task>('POST', `/api/tasks/${id}/approve`)),
 
   answer: (id: string, choice: number | 'own', text?: string) => land('questions', req<Question>('POST', `/api/questions/${id}/answer`, { choice, text })),

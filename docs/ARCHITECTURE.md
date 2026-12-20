@@ -71,6 +71,7 @@ requires the session cookie; local mode needs no login but only answers the app 
 | POST `/api/providers/:id/connect` | | `{ url }`: starts the provider's sign-in on this machine (Vercel: `npx vercel@latest login`) and returns the link to approve |
 | DELETE `/api/projects/:id/secrets` | | `{ ok }`: forgets the stored deploy credentials of the project |
 | POST `/api/projects/:id/deploy/check` | | `{ label, ok, fix? }[]`: tries the stored deploy settings without deploying |
+| DELETE `/api/tasks/:id` | | `{ ok }`: removes the task, its run and its worktree. The branch stays |
 | POST `/api/questions/:id/answer` | `{ choice: number \| 'own', text? }` | `Question` |
 | POST `/api/questions/:id/dismiss` | | `Question` |
 | PATCH `/api/agents/:id` | `{ soul?, model?, skills? }` | `Agent` |
@@ -116,6 +117,7 @@ requires the session cookie; local mode needs no login but only answers the app 
   closed. It, a user answer and a new decision all call
   `triage`, where the Chief rereads the open agent questions of the project and closes the ones the
   change settled.
+- Stacking: a task that starts while another task of the project waits in Review branches from that task's branch (`ctx.onto`), so a plan of several tasks builds one app and not one copy each. Its diff is taken against the task below, and it cannot ship before that one.
 - Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,
   Swift and Python (pytest when a tests folder exists). Gates are shell commands, so any stack works.
 - Autonomy: `full-auto` ships any risk without approval, `low-risk` ships Low only, `before-ship` and

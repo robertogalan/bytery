@@ -273,7 +273,7 @@ describe('pipeline', () => {
     expect(w.task(card!.id)).toMatchObject({ state: 'Blocked', at: 'builder', title: 'A vague wish, ask the human' });
     w.engine.answer(w.store.all('questions').find(x => x.status === 'open')!.id, 0);
     await w.engine.idle();
-    expect(w.task(card!.id)).toMatchObject({ state: 'Review', needs: null });
+    expect(w.task(card!.id)).toMatchObject({ state: 'Review' });
     expect(w.task(card!.id).criteria).toHaveLength(3);
   });
 });
@@ -508,6 +508,8 @@ describe('automations', () => {
     expect(tasks[0]).toMatchObject({ auto: 'Bugs' });
     expect(tasks[0]!.intent).toContain('GitHub issue #2: Crash on save');
     const mine = await w.go('A change by hand');
+    await w.engine.approve(tasks[0]!.id);
+    await w.engine.idle();
     await w.engine.approve(mine.id);
     await w.until(() => w.store.all('tasks').length === 3);
     await w.engine.idle();
@@ -852,5 +854,39 @@ describe('blockers that settle themselves', () => {
     await w.engine.idle();
     expect(w.task(t.id).state).toBe('Blocked');
     expect(w.store.all('questions')[0]).toMatchObject({ status: 'open' });
+  });
+});
+
+describe('a plan of several tasks builds one app', () => {
+  it('starts the next task from the one waiting in Review, shows only its own change, and ships them in order', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const a = await w.go('Add the first page');
+    const b = await w.go('Add the second page');
+    expect(a.state).toBe('Review');
+    expect(b.state).toBe('Review');
+    expect(w.task(b.id).needs).toBe(`Ready. It builds on ${a.id}, so ship that one first.`);
+    // The second branch holds the first one's commits, and its own diff does not count them twice.
+    const log = await git(w.engine.wtOf(b.id), ['log', '--format=%s', 'main..HEAD']);
+    expect(log).toContain(a.title);
+    expect(w.task(b.id).add).toBeLessThanOrEqual(w.task(a.id).add! + 2);
+    await expect(w.engine.approve(b.id)).rejects.toThrow(`Ship ${a.id} first`);
+    await w.engine.approve(a.id);
+    await w.engine.idle();
+    await w.engine.approve(b.id);
+    await w.engine.idle();
+    expect([w.task(a.id).state, w.task(b.id).state]).toEqual(['Done', 'Done']);
+  });
+
+  it('deletes a task with its worktree and leaves the others alone', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const a = await w.go('Add the first page');
+    const wt = w.engine.wtOf(a.id);
+    expect(existsSync(wt)).toBe(true);
+    await w.engine.deleteTask(a.id);
+    expect(w.store.get('tasks', a.id)).toBeNull();
+    expect(existsSync(wt)).toBe(false);
+    await expect(w.engine.deleteTask(a.id)).rejects.toThrow('No such task');
   });
 });

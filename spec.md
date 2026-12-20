@@ -57,7 +57,7 @@ Support crew (shown above the line, lit when they worked on the task):
 |---|---|---|---|
 | Chief of staff | C64 | Commodore 64 | Answers other agents first, batches questions, owns the chat sidebar |
 | Explorer | Model 100 | TRS-80 Model 100 (RadioShack) | Maps unfamiliar repos; traces a bug to its root cause before code is written |
-| Scribe | Amstrad | Amstrad CPC 464 | Keeps the direction doc and decisions log current; writes headlines and key exchanges |
+| Scribe | Beeb | Acorn BBC Micro | Keeps the direction doc and decisions log current; writes headlines and key exchanges |
 | Designer | Tandy | Tandy Color Computer 2 | Helps the Builder on interface work |
 | Dispatcher | C128 | Commodore 128 | Runs automations: schedules and triggers |
 
