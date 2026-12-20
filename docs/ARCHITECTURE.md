@@ -68,6 +68,8 @@ requires the session cookie; local mode needs no login but only answers the app 
 | POST `/api/tasks/:id/steer` | `{ how: SteerAction }` | `Task` |
 | POST `/api/tasks/:id/feedback` | `{ text }` | `Task` (starts a new round) |
 | POST `/api/tasks/:id/approve` | | `Task` (ships it) |
+| POST `/api/providers/:id/connect` | | `{ url }`: starts the provider's sign-in on this machine (Vercel: `npx vercel@latest login`) and returns the link to approve |
+| DELETE `/api/projects/:id/secrets` | | `{ ok }`: forgets the stored deploy credentials of the project |
 | POST `/api/projects/:id/deploy/check` | | `{ label, ok, fix? }[]`: tries the stored deploy settings without deploying |
 | POST `/api/questions/:id/answer` | `{ choice: number \| 'own', text? }` | `Question` |
 | POST `/api/questions/:id/dismiss` | | `Question` |

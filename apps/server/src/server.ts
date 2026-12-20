@@ -144,7 +144,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/health', async () => ({ ok: true, version: VERSION }));
   app.get('/api/state', async () => store.snapshot(meta));
   // The UI builds its deploy forms from this, so field names live in one place (deploy.ts).
-  app.get('/api/providers', async () => DEPLOY_PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields })));
+  app.get('/api/providers', async () => DEPLOY_PROVIDERS.map(p => ({ id: p.id, ...PROVIDER_INFO[p.id], fields: p.fields, connect: !!p.connect })));
+  app.post('/api/providers/:id/connect', async req => {
+    const p = DEPLOY_PROVIDERS.find(x => x.id === id(req));
+    if (!p?.connect) throw new UserError('This provider has no sign-in to start.', 404);
+    try { return await p.connect(); } catch (e) { throw new UserError((e as Error).message, 502); }
+  });
   app.get('/api/tasks/:id', async req => engine.detail(id(req)));
   app.get('/api/recording/:taskId', async req => buildRecording(store, engine.detail((req.params as { taskId: string }).taskId), meta));
 
@@ -184,10 +189,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     engine.settingsChanged(p.id);
     return { ok: true };
   });
+  app.delete('/api/projects/:id/secrets', async req => {
+    const p = need(store.get('projects', id(req)), 'project');
+    secrets.remove(p.id);
+    store.put('projects', { ...p, deploy: { ...p.deploy, connected: false } });
+    engine.settingsChanged(p.id);
+    return { ok: true };
+  });
   app.post('/api/projects/:id/deploy/check', async req => {
     const p = need(store.get('projects', id(req)), 'project'), provider = DEPLOY_PROVIDERS.find(x => x.id === p.deploy.provider)!;
     if (!provider.check) return [];
-    return provider.check({ project: p, cwd: engine.repoOf(p.id), branch: p.branchMain, env: 'preview', sha: '', secrets: secrets.has(p.id, p.deploy.provider) ? secrets.load(p.id, p.deploy.provider) : {}, log: () => {} });
+    const checks = await provider.check({ project: p, cwd: engine.repoOf(p.id), branch: p.branchMain, env: 'preview', sha: '', secrets: secrets.has(p.id, p.deploy.provider) ? secrets.load(p.id, p.deploy.provider) : {}, log: () => {} });
+    // A connection that now works settles the open deploy question, the same as saving new settings does.
+    if (checks.length && checks.every(c => c.ok)) engine.settingsChanged(p.id);
+    return checks;
   });
   app.post('/api/projects/:id/promote', async req => { await engine.promote(id(req)); return { ok: true }; });
   app.post('/api/projects/:id/tasks', async req => { const b = S.tasks.parse(req.body); return engine.fileTasks(id(req), b.intent, b.preset); });

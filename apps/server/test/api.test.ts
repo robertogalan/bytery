@@ -226,6 +226,16 @@ describe('tasks', () => {
   });
 });
 
+describe('deploy credentials', () => {
+  it('DELETE /api/projects/:id/secrets forgets them and marks the project not connected', async () => {
+    expect((await call('PUT', '/api/projects/ledger/secrets', { provider: 'vercel', values: { token: 'tok' } })).status).toBe(200);
+    expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(true);
+    expect((await call('DELETE', '/api/projects/ledger/secrets')).body).toEqual({ ok: true });
+    expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
+    expect(w.deps.secrets.has('ledger', 'vercel')).toBe(false);
+  });
+});
+
 describe('crew, guardrails, skills, autopilot', () => {
   it('PATCH /api/agents/:id edits soul, model and skills', async () => {
     expect((await call('PATCH', '/api/agents/builder', { model: 'gpt' })).status).toBe(400);

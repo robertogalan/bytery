@@ -11,9 +11,9 @@ type Status = 'ready' | 'untested' | 'planned';
 export const PROVIDER_INFO: Record<DeployProvider, { name: string; tag: string; note: string; status: Status; steps?: string[] }> = {
   vercel: { name: 'Vercel', tag: 'Hands-free', note: 'Free Hobby account works. Preview URL per task, production on merge.', status: 'untested', steps: [
     'Create a free account at vercel.com and confirm your email address.',
-    'Vercel emails a code or a link when you sign in from a new place. Open that email and approve it before you go on.',
-    'Open vercel.com/account/tokens, create a token with the scope "Full Account" and copy it. An AI Gateway key (it starts with vck_) is a different thing and cannot deploy.',
-    'Paste the token here and save. Bytery tests it straight away and tells you what is missing.',
+    'Press "Connect Vercel" and open the link it shows. Bytery installs the Vercel command line tool by itself if it is missing.',
+    'Approve the sign-in on that page. Vercel may also email you a code or a link: open that email and approve it.',
+    'Come back and press "Test the connection". No token is needed. On a server you cannot sign in from, paste an access token with the scope "Full Account" from vercel.com/account/tokens (a key that starts with vck_ is an AI Gateway key and cannot deploy).',
   ] },
   ssh: { name: 'Linux server', tag: 'SSH', note: 'Any VPS. Host, key, deploy command and a health URL.', status: 'ready' },
   actions: { name: 'GitHub Actions', tag: 'Workflow', note: 'Bytery waits for your workflow and reads the result.', status: 'ready' },
@@ -131,14 +131,34 @@ function vercelProvider(deps: DeployDeps): Provider {
   const why = (r: Reply) => `Vercel answered ${r.status}${r.body?.error?.message ? `: ${r.body.error.message}` : ''}`;
   // Vercel takes lowercase letters, digits, '.', '_' and '-', up to 100 characters, and never three dashes in a row.
   const projectName = (ctx: DeployCtx) => (settings(ctx).projectName || ctx.project.id).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/-{3,}/g, '--').replace(/^-+|-+$/g, '').slice(0, 100) || 'bytery-project';
-  const NO_TOKEN = 'No Vercel token is stored for this project.';
+  // Without a stored token Bytery deploys with the Vercel sign-in of this machine, through the Vercel command line tool. npx fetches it when it is missing.
+  const cli = (ctx: DeployCtx | null, args: string[], onLine?: (l: string) => void) => {
+    const team = ctx && settings(ctx).teamId;
+    return deps.exec('npx', ['-y', 'vercel@latest', ...args, ...(team ? ['--scope', team] : [])], { env: { ...process.env, BROWSER: 'true' }, onLine });
+  };
+  const NOT_SIGNED_IN = 'Vercel is not signed in on this machine. Open the project settings and press "Connect Vercel".';
+  const lastLines = (r: { stdout: string; stderr: string }) => `${r.stdout}\n${r.stderr}`.trim().split('\n').filter(Boolean).slice(-6).join('\n');
+  async function cliDeploy(ctx: DeployCtx): Promise<DeployResult> {
+    if ((await cli(ctx, ['whoami'])).code !== 0) return fail(NOT_SIGNED_IN);
+    const r = await cli(ctx, ['deploy', ctx.cwd, '--project', projectName(ctx), '--create-if-missing', '--yes', ...(ctx.env === 'production' ? ['--prod'] : [])], ctx.log);
+    const url = [...r.stdout.matchAll(/https:\/\/[\w.-]+\.vercel\.app/g)].at(-1)?.[0] ?? null;
+    if (r.code === 0 && url) return { ok: true, url, id: url, note: 'Deployed on Vercel.' };
+    // The upload was accepted and the build failed: that one is for the Builder.
+    return { ok: false, url: null, id: url ?? 'vercel-cli', note: `Vercel deployment failed.\n${lastLines(r)}` };
+  }
 
   return {
     id: 'vercel',
     async check(ctx) {
       const out: import('./ports.ts').DeployCheck[] = [];
       const add = (label: string, ok: boolean, fix?: string) => { out.push({ label, ok, ...(ok || !fix ? {} : { fix }) }); return ok; };
-      if (!add('A token is stored', !!ctx.secrets.token, 'Create a token at vercel.com/account/tokens and save it here.')) return out;
+      if (!ctx.secrets.token) {
+        const who = await cli(ctx, ['whoami']);
+        const user = who.stdout.trim().split('\n').at(-1) ?? '';
+        if (!add(who.code === 0 ? `Vercel is signed in on this machine as ${user}` : 'Vercel is signed in on this machine', who.code === 0, 'Press "Connect Vercel", open the link and approve it. Vercel may also email you a code to confirm.')) return out;
+        add(`Deploys go to the Vercel project "${projectName(ctx)}". It is created on the first deploy if it does not exist`, true);
+        return out;
+      }
       try {
         const user = await api(ctx, 'GET', '/v2/user');
         if (!add(ok(user) ? `Vercel accepts the token (account ${user.body?.user?.username ?? 'unknown'})` : 'Vercel accepts the token', ok(user), `${why(user)}. Create a new token at vercel.com/account/tokens. If Vercel just emailed you a code or a link, approve it first.`)) return out;
@@ -157,8 +177,15 @@ function vercelProvider(deps: DeployDeps): Provider {
       { key: 'projectName', label: 'Project name', secret: false, placeholder: 'Defaults to the Bytery project id' },
     ],
 
+    connect: () => new Promise((resolve, reject) => {
+      let url = '';
+      // The tool prints the link and then waits for the approval by itself, so this answers as soon as the link is known.
+      cli(null, ['login'], l => { const m = /https:\/\/vercel\.com\/\S+/.exec(l); if (m && !url) { url = m[0]; resolve({ url }); } })
+        .then(r => { if (!url) reject(new Error(`The Vercel sign-in did not start.\n${lastLines(r)}`)); }, reject);
+    }),
+
     async setup(ctx) {
-      if (!ctx.secrets.token) throw new Error(NO_TOKEN);
+      if (!ctx.secrets.token) return { url: null, note: 'Deploying with the Vercel sign-in of this machine.' };
       const name = projectName(ctx);
       const found = await api(ctx, 'GET', `/v9/projects/${encodeURIComponent(name)}`);
       if (ok(found)) return { url: null, note: `Linked to the existing Vercel project ${name}.` };
@@ -170,7 +197,7 @@ function vercelProvider(deps: DeployDeps): Provider {
     },
 
     async deploy(ctx) {
-      if (!ctx.secrets.token) return fail(NO_TOKEN);
+      if (!ctx.secrets.token) return cliDeploy(ctx);
       const gh = githubRepo(ctx.project.repo);
       if (!gh) return fail('Vercel deploys need the project repo to be a GitHub URL.');
       try {
@@ -205,8 +232,11 @@ function vercelProvider(deps: DeployDeps): Provider {
     },
 
     async rollback(ctx, previous) {
-      if (!ctx.secrets.token) return fail(NO_TOKEN);
       if (!previous.id) return fail('There is no earlier Vercel deployment to roll back to.');
+      if (!ctx.secrets.token) {
+        const r = await cli(ctx, ['rollback', previous.id, '--yes'], ctx.log);
+        return r.code === 0 ? { ok: true, url: null, id: previous.id, note: 'Production points at the previous deployment again.' } : fail(`Vercel did not roll back.\n${lastLines(r)}`);
+      }
       try {
         // The rollback path takes the project's id, not its name.
         const project = await api(ctx, 'GET', `/v9/projects/${encodeURIComponent(projectName(ctx))}`);
@@ -329,7 +359,9 @@ function buildProviders(deps: DeployDeps): Provider[] {
 }
 
 function defaults(over: Partial<DeployDeps>): DeployDeps {
-  const exec = over.exec ?? run;
+  // Under the test runner nothing reaches a real account: programs that talk to one need a fake exec from the test.
+  const guarded: Exec = (cmd, args, opts) => (['npx', 'vercel', 'aws', 'ssh', 'gh'].includes(cmd) ? Promise.reject(new Error(`A test tried to run "${cmd}" for real. Pass a fake exec.`)) : run(cmd, args, opts));
+  const exec = over.exec ?? (process.env.VITEST ? guarded : run);
   return {
     // Looked up per call so a fetch replaced after startup (tests, instrumentation) is the one used.
     fetch: over.fetch ?? ((input, init) => fetch(input, init)),

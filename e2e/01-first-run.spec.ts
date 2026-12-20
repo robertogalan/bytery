@@ -25,11 +25,11 @@ test('create a project on a local repository, plan a task and run it to Done', a
   const picker = page.getByRole('group', { name: 'Deploy provider' });
   await expect(picker.getByRole('button')).toHaveCount(5);
   // Vercel is picked first: its setup steps and token field are right here, and it cannot be skipped by accident.
-  await expect(page.getByText('Open vercel.com/account/tokens')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect Vercel' })).toBeVisible();
   await page.getByRole('button', { name: 'Add project' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Connect Vercel with the steps above' }).first()).toBeVisible();
   await picker.getByRole('button', { name: /^None/ }).click();
-  await expect(page.getByText('Open vercel.com/account/tokens')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect Vercel' })).toHaveCount(0);
   await expect(picker.getByRole('button', { name: /^None/ })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Add project' }).click();
   await expect(page).toHaveURL(/#\/p\/orbit$/);

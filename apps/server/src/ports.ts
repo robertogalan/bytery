@@ -32,6 +32,8 @@ export interface Provider {
   fields: { key: string; label: string; secret: boolean; placeholder?: string }[];
   /** Tries the stored settings without deploying anything. Each line says what was checked and, when it failed, what to do. */
   check?(ctx: DeployCtx): Promise<DeployCheck[]>;
+  /** Starts a sign-in on this machine and returns the link the user has to open to approve it. */
+  connect?(): Promise<{ url: string }>;
   /** One-time setup: create or link the remote project. */
   setup?(ctx: DeployCtx): Promise<{ url: string | null; note: string }>;
   deploy(ctx: DeployCtx): Promise<DeployResult>;

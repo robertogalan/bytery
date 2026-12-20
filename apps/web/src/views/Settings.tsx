@@ -7,7 +7,7 @@ import { api } from '../api.ts';
 import { go } from '../router.ts';
 import { toast } from '../store.ts';
 import { count, cx, nameOf } from '../lib.ts';
-import { CheckList, ProviderPicker, ProviderSteps, providerName, useProviders } from '../providers.tsx';
+import { CheckList, ConnectButton, ProviderPicker, ProviderSteps, providerName, useProviders } from '../providers.tsx';
 import type { DeployCheck, Provider } from '../providers.tsx';
 import { useReturnFocus } from '../components/hooks.ts';
 import { Btn, Field, Icon, Seg, Switch, TextField, useAgents } from '../components/ui.tsx';
@@ -32,7 +32,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
   async function save() {
     const values = Object.fromEntries(secrets.map(f => [f.key, (secret[f.key] ?? '').trim()]).filter(([, v]) => v));
     const config = Object.fromEntries(d.fields.filter(f => !f.secret).map(f => [f.key, (cfg[f.key] ?? '').trim()]).filter(([, v]) => v));
-    if (secrets.length && !connected && !Object.keys(values).length) throw new Error(secrets.length === 1 ? `Enter the ${secrets[0]!.label.toLowerCase()} first.` : 'Enter the credentials first.');
+    if (secrets.length && !connected && !d.connect && !Object.keys(values).length) throw new Error(secrets.length === 1 ? `Enter the ${secrets[0]!.label.toLowerCase()} first.` : 'Enter the credentials first.');
     if (JSON.stringify(config) !== cfgKey) await api.patchProject(p.id, { deploy: { ...p.deploy, config } });
     if (Object.keys(values).length) { await api.putSecrets(p.id, d.id, values); setSecret({}); }
     toast(`${d.name} settings saved.`);
@@ -47,6 +47,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
       {d.status === 'untested' && <p className="hint flush">Not yet tested against a live account. Check the first deploy yourself.</p>}
       {d.fields.length ? <>
         {!connected && <ProviderSteps d={d} />}
+        {!connected && <ConnectButton d={d} />}
         <div className="grid2">
           {d.fields.map(f => {
             const id = `pf-${f.key}`, long = f.placeholder?.startsWith('-----');
@@ -60,7 +61,7 @@ function ProviderForm({ p, d }: { p: Project; d: Provider }) {
           })}
         </div>
         {secrets.length > 0 && <p className="hint">Secrets are stored encrypted on this server and never shown again.{d.id === 'vercel' ? ' The Hobby plan is for personal, non-commercial projects.' : ''}</p>}
-        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (connected ? 'Save changes' : `Save and connect ${d.name}`) : 'Save'}</Btn>{connected && <Btn onClick={test}>Test the connection</Btn>}</div>
+        <div className="below tight"><Btn icon="plug" type="submit" onClick={save}>{secrets.length ? (connected ? 'Save changes' : d.connect ? 'Save' : `Save and connect ${d.name}`) : 'Save'}</Btn>{(connected || d.connect) && <Btn onClick={test}>Test the connection</Btn>}{connected && d.connect && <Btn onClick={async () => { await api.removeSecrets(p.id); setChecks(null); toast(`The stored token is gone. ${d.name} now uses the sign-in of this machine.`); }}>Remove the stored token</Btn>}</div>
         {checks && (checks.length ? <CheckList checks={checks} /> : <p className="hint">Saved. This provider has no connection test.</p>)}
       </> : <p className="muted">Nothing to set up. Tasks stop at the pull request, and you merge and deploy yourself.</p>}
     </form>

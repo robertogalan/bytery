@@ -260,16 +260,29 @@ describe('vercel provider (fake fetch)', () => {
   it('check: says in plain words why a key that cannot deploy will not work', async () => {
     const f = fakeFetch({ status: 200, json: { user: { username: 'me', limited: true } } }, { status: 404, json: { error: { message: 'Token not found.' } } }, { status: 404, json: {} });
     const r = await vercel(f.fetch).check!(ctxFor(project('vercel', {}, 'https://github.com/me/ledger'), secrets));
-    expect(r.map(c => c.ok)).toEqual([true, true, false, true, true]);
-    expect(r[1]!.label).toBe('Vercel accepts the token (account me)');
-    expect(r[2]!.fix).toContain('Full Account');
+    expect(r.map(c => c.ok)).toEqual([true, false, true, true]);
+    expect(r[0]!.label).toBe('Vercel accepts the token (account me)');
+    expect(r[1]!.fix).toContain('Full Account');
     expect(f.reqs.map(q => q.url.replace('https://api.vercel.com', ''))).toEqual(['/v2/user', '/v5/user/tokens/current', '/v9/projects/ledger']);
   });
 
-  it('check: stops at the first thing to fix when there is no token', async () => {
-    const f = fakeFetch({ status: 200, json: {} });
-    expect(await vercel(f.fetch).check!(ctxFor(project('vercel'), {}))).toEqual([{ label: 'A token is stored', ok: false, fix: 'Create a token at vercel.com/account/tokens and save it here.' }]);
-    expect(f.reqs).toHaveLength(0);
+  it('without a token it uses the Vercel sign-in of this machine: check, deploy and the not-signed-in case', async () => {
+    const x = fakeExec({ stdout: 'me\n' }, { stdout: 'me\n' }, { stdout: 'Uploading\nhttps://ledger-abc123-me.vercel.app\n' }, { code: 1, stderr: 'Error: No existing credentials found.' }, { code: 1, stderr: 'Error: No existing credentials found.' });
+    const v = createDeployer({ exec: x.exec, ...clock() }).provider('vercel');
+    const c = ctxFor(project('vercel', { projectName: 'Ledger' }), {});
+    expect((await v.check!(c)).map(k => [k.ok, k.label])).toEqual([[true, 'Vercel is signed in on this machine as me'], [true, 'Deploys go to the Vercel project "ledger". It is created on the first deploy if it does not exist']]);
+    expect(await v.deploy(c)).toEqual({ ok: true, url: 'https://ledger-abc123-me.vercel.app', id: 'https://ledger-abc123-me.vercel.app', note: 'Deployed on Vercel.' });
+    // npx fetches the tool when it is missing; the worktree is uploaded as it is, into the named project.
+    expect(x.calls[2]).toMatchObject({ cmd: 'npx', args: ['-y', 'vercel@latest', 'deploy', c.cwd, '--project', 'ledger', '--create-if-missing', '--yes'] });
+    // Not signed in: nothing was deployed (id null), so it becomes a settings question and not a Builder round.
+    expect(await v.deploy(c)).toMatchObject({ ok: false, id: null });
+    expect((await v.check!(c))[0]).toMatchObject({ ok: false, fix: expect.stringContaining('Connect Vercel') });
+  });
+
+  it('connect: starts the sign-in and answers with the link to approve', async () => {
+    const x = fakeExec({ stdout: '> \n  Visit https://vercel.com/oauth/device?user_code=ABCD-EFGH\n' });
+    expect(await createDeployer({ exec: x.exec, ...clock() }).provider('vercel').connect!()).toEqual({ url: 'https://vercel.com/oauth/device?user_code=ABCD-EFGH' });
+    expect(x.calls[0]!.args).toEqual(['-y', 'vercel@latest', 'login']);
   });
 
   it('makes any project name one Vercel accepts: lowercase, no spaces, never three dashes', async () => {
@@ -303,7 +316,8 @@ describe('vercel provider (fake fetch)', () => {
     const conflict = fakeFetch({ status: 404 }, { status: 409, json: { error: { message: 'Name taken' } } });
     await expect(vercel(conflict.fetch).setup!(ctxFor(project('vercel'), secrets))).rejects.toThrow('Could not create the Vercel project. Vercel answered 409: Name taken');
     const none = fakeFetch({ status: 200 });
-    await expect(vercel(none.fetch).setup!(ctxFor(project('vercel'), {}))).rejects.toThrow('No Vercel token is stored');
+    // No token is not an error any more: the sign-in of the machine is used.
+    expect(await vercel(none.fetch).setup!(ctxFor(project('vercel'), {}))).toEqual({ url: null, note: 'Deploying with the Vercel sign-in of this machine.' });
     expect(none.reqs).toEqual([]);
   });
 
@@ -359,7 +373,8 @@ describe('vercel provider (fake fetch)', () => {
     expect((await vercel(down.fetch).deploy(ctxFor(project('vercel'), secrets))).note).toBe('Could not reach Vercel: getaddrinfo ENOTFOUND api.vercel.com');
     const unused = fakeFetch({ status: 200 });
     expect((await vercel(unused.fetch).deploy(ctxFor(project('vercel', {}, '/local/path'), secrets))).note).toBe('Vercel deploys need the project repo to be a GitHub URL.');
-    expect((await vercel(unused.fetch).deploy(ctxFor(project('vercel'), {}))).note).toBe('No Vercel token is stored for this project.');
+    const signedOut = createDeployer({ fetch: unused.fetch, exec: fakeExec({ code: 1, stderr: 'No existing credentials found.' }).exec, ...clock() }).provider('vercel');
+    expect(await signedOut.deploy(ctxFor(project('vercel'), {}))).toMatchObject({ ok: false, id: null, note: expect.stringContaining('Connect Vercel') });
     expect(unused.reqs).toEqual([]);
   });
 

@@ -4,7 +4,7 @@ import { api } from '../api.ts';
 import { go } from '../router.ts';
 import { toast } from '../store.ts';
 import { nameOf } from '../lib.ts';
-import { ProviderPicker, ProviderSteps, useProviders } from '../providers.tsx';
+import { ConnectButton, ProviderPicker, ProviderSteps, useProviders } from '../providers.tsx';
 import { Btn, PageHead, PresetStrip, TextField, useAgents } from '../components/ui.tsx';
 
 export const NewProject = memo(function NewProject() {
@@ -14,19 +14,19 @@ export const NewProject = memo(function NewProject() {
   const [error, setError] = useState('');
   // A provider with setup steps (Vercel) is connected right here, so nobody finds out at the first deploy that it was skipped.
   const picked = useProviders().list?.find(x => x.id === provider), guided = picked?.steps?.length ? picked : null;
-  const [secret, setSecret] = useState<Record<string, string>>({}), [later, setLater] = useState(false);
+  const [secret, setSecret] = useState<Record<string, string>>({}), [later, setLater] = useState(false), [signing, setSigning] = useState(false);
   const existing = repo.trim() !== '';
 
   async function create() {
     const values = Object.fromEntries((guided?.fields ?? []).filter(f => f.secret).map(f => [f.key, (secret[f.key] ?? '').trim()]).filter(([, v]) => v));
     const problem = !name.trim() ? 'Give the project a name.' : !existing && !intent.trim() ? 'Describe the app, or enter a repository to use.'
-      : guided && !later && !Object.keys(values).length ? `Connect ${guided.name} with the steps above, or tick "I will connect it later".` : '';
+      : guided && !later && !signing && !Object.keys(values).length ? `Connect ${guided.name} with the steps above, or tick "I will connect it later".` : '';
     setError(problem);
     if (problem) throw new Error(problem);
     const p = await api.createProject({ name: name.trim(), desc: intent.trim().split('\n')[0] || undefined, repo: repo.trim() || undefined, intent: intent.trim() || undefined, deployProvider: provider });
     toast(existing ? `${p.name} added.` : `${p.name} created. ${planner} is planning it.`);
-    if (guided && Object.keys(values).length) {
-      await api.putSecrets(p.id, guided.id, values);
+    if (guided && (signing || Object.keys(values).length)) {
+      if (Object.keys(values).length) await api.putSecrets(p.id, guided.id, values);
       const failed = (await api.checkDeploy(p.id).catch(() => [])).find(c => !c.ok);
       // Something is off with the connection: land on the settings, where the test result is shown.
       if (failed) { toast(`${guided.name}: ${failed.label} did not pass. ${failed.fix ?? ''}`.trim()); go(`/p/${p.id}/settings`); return; }
@@ -50,7 +50,8 @@ export const NewProject = memo(function NewProject() {
         <div className="panel prov-detail gap-top">
           <div className="prov-head"><b>Connect {guided.name}</b></div>
           <ProviderSteps d={guided} />
-          {guided.fields.filter(f => f.secret).map(f => <TextField key={f.key} label={f.label} id={`np-${f.key}`} type="password" mono value={secret[f.key] ?? ''} placeholder={f.placeholder} autoComplete="off" spellCheck={false} onChange={v => setSecret({ ...secret, [f.key]: v })} />)}
+          <ConnectButton d={guided} onStart={() => setSigning(true)} />
+          {guided.fields.filter(f => f.secret).map(f => <TextField key={f.key} label={guided.connect ? `${f.label} (only if you cannot sign in from this machine)` : f.label} id={`np-${f.key}`} type="password" mono value={secret[f.key] ?? ''} placeholder={f.placeholder} autoComplete="off" spellCheck={false} onChange={v => setSecret({ ...secret, [f.key]: v })} />)}
           <label className="opt gap-top"><input type="checkbox" checked={later} onChange={e => setLater(e.target.checked)} /> <span>I will connect it later. Until then tasks stop before going live.</span></label>
         </div>
       )}

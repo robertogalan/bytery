@@ -39,7 +39,9 @@ export const api = {
   patchProject: (id: string, patch: Partial<Omit<Project, 'id' | 'key' | 'seq'>>) => land('projects', req<Project>('PATCH', `/api/projects/${id}`, patch)),
   patchProjectNow: (id: string, patch: Partial<Omit<Project, 'id' | 'key' | 'seq'>>) => optimistic('projects', id, patch, () => req<Project>('PATCH', `/api/projects/${id}`, patch)),
   deleteProject: (id: string) => req<{ ok: true }>('DELETE', `/api/projects/${id}`).then(r => { apply({ t: 'remove', k: 'projects', id }); return r; }),
+  connectProvider: (id: DeployProvider) => req<{ url: string }>('POST', `/api/providers/${id}/connect`),
   checkDeploy: (id: string) => req<{ label: string; ok: boolean; fix?: string }[]>('POST', `/api/projects/${id}/deploy/check`),
+  removeSecrets: (id: string) => req<{ ok: true }>('DELETE', `/api/projects/${id}/secrets`),
   putSecrets: (id: string, provider: DeployProvider, values: Record<string, string>) => req<{ ok: true }>('PUT', `/api/projects/${id}/secrets`, { provider, values }),
   promote: (id: string) => req<{ ok: true }>('POST', `/api/projects/${id}/promote`),
 

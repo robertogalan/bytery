@@ -693,3 +693,4 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
 .checks .ok b{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
 .checks .bad b{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent)}
 .checks small{display:block;color:var(--muted);margin-top:2px}
+.connect{margin:0 0 16px}.connect .hint{margin-top:8px;word-break:break-all}
