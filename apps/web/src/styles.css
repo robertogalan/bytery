@@ -151,11 +151,20 @@ a.row:hover{background:var(--hover)}
 .prow{grid-template-columns:minmax(150px,1.1fr) minmax(220px,1.6fr) 170px 84px 150px}
 .prow .pname{font-weight:600;font-size:15px}
 .prow .pdesc{color:var(--muted);font-size:12.5px}
-.strip{display:flex;align-items:center;gap:3px}
-.strip i{width:18px;height:5px;border-radius:3px;background:var(--line-2)}
-.strip i.done{background:var(--ok)}.strip i.fail{background:var(--bad)}
-.strip i.now{background:var(--accent);animation:pulse 1.8s ease-in-out infinite}
-.strip i.skip{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.strip{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+/* One round avatar per stage. Waiting is dimmed, not needed is gray, the working one has a ring that turns. */
+.dot{position:relative;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none}
+.dot .av{border-radius:50%;opacity:.36;transition:opacity .3s,filter .3s}
+.dot.now{z-index:1}
+/* A board card can be narrow: there the avatars close up and overlap as far as the card needs, like a stack. */
+.strip-row .strip{display:flex;gap:0;max-width:176px}.strip-row .dot{flex:0 1 22px;min-width:0;justify-items:start;padding-left:2px}.strip-row .dot:last-child{flex:none}
+.dot.done .av,.dot.now .av,.dot.fail .av,.dot.on .av{opacity:1}
+.dot.skip .av{opacity:.22;filter:grayscale(1)}
+.dot.fail .av{box-shadow:0 0 0 1.5px var(--bad)}
+.dot.now::before{content:'';position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;background:conic-gradient(var(--accent) 0 30%,color-mix(in srgb,var(--accent) 22%,transparent) 30% 100%);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));animation:spin .9s linear infinite}
+.tip{position:fixed;z-index:300;transform:translate(-50%,-100%);max-width:264px;padding:6px 9px;border-radius:var(--r-s);background:var(--text);color:var(--bg);font-size:12px;line-height:1.35;pointer-events:none;animation:fadein .12s var(--ease)}
+.tip.below{transform:translate(-50%,0)}
 .runline{display:flex;align-items:center;gap:8px;min-width:0}
 .runline span.t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -171,9 +180,6 @@ a.row:hover{background:var(--hover)}
 .intent textarea{width:100%;border:0;background:none;resize:none;outline:none;font-size:15px;line-height:1.5;min-height:48px;padding:4px 6px}
 .intent textarea::placeholder{color:var(--faint)}
 .intent-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
-.preset-strip{display:flex;gap:3px;align-items:center}
-.preset-strip i{width:14px;height:4px;border-radius:2px;background:var(--line-2)}
-.preset-strip i.on{background:var(--text)}
 .board{display:grid;gap:10px;overflow-x:auto;padding:20px 2px 12px;align-items:start}
 .col{min-width:0;min-height:140px;border-radius:var(--r-m);padding:2px;outline:1px dashed transparent;transition:background .18s,outline-color .18s}
 .col.over{background:var(--accent-soft);outline-color:var(--accent)}
@@ -472,7 +478,6 @@ button.link{font:inherit;font-weight:600}
 .w720{min-width:720px}.w820{min-width:820px}
 .span2{grid-column:1/-1}.span3{grid-column:1/4}
 .strip-row{margin-top:8px}
-.strip i{transition:background .3s}
 .nav a{transition:background .15s,color .15s}.nav a:active{transform:scale(.98)}
 .nav .count{animation:pop .4s var(--ease)}
 .row{transition:background .15s}
@@ -500,7 +505,6 @@ a.chip:hover{border-color:var(--faint);color:var(--text)}
 .board-intent{max-width:860px}
 .input.auto{width:auto}.input.doc{font-size:14px}.input.model{width:150px}
 .preset-info{display:flex;gap:10px;align-items:center;font-size:12.5px}
-.preset-strip i{transition:background .25s}
 .need-line.quiet{color:var(--faint)}
 .need-line.solo{display:flex;gap:6px;align-items:center;color:var(--warn);font-size:12.5px;font-weight:500;margin-top:8px}
 .board.is-dragging .card:not(.dragging){transition:border-color .15s}
@@ -625,7 +629,7 @@ a.chip:active,.tabs a:active,.itabs button:active,.palette li:active,.menu butto
   *,*::before,*::after{animation:none!important;transition-property:color,background-color,border-color,opacity,box-shadow!important;transition-duration:.12s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
   .handoff,.edges path.ghost{display:none}
-  .spin,.nav .live,.strip i.now,.typing i,.breathe,.skel i{animation:pulse 1.6s ease-in-out infinite!important}
+  .spin,.dot.now::before,.nav .live,.typing i,.breathe,.skel i{animation:pulse 1.6s ease-in-out infinite!important}
   .enter,.swap,.tick,.tabpane,.toast,.palette,.palette-box,.chat,.menu:popover-open,.newauto,.feedback,.prov-detail,.confirm{animation:fadein .12s linear backwards!important}
 }
 

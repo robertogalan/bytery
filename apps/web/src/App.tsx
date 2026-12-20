@@ -12,7 +12,7 @@ import type { ChatCtx } from './components/Chat.tsx';
 import { useReturnFocus } from './components/hooks.ts';
 import { Palette } from './components/Palette.tsx';
 import { Toasts } from './components/Toasts.tsx';
-import { Btn, Empty, Icon, Logo, PageHead, Seg, Skeleton, TextField, Tick } from './components/ui.tsx';
+import { Btn, Empty, Icon, Logo, PageHead, Seg, Skeleton, TextField, Tick, Tips } from './components/ui.tsx';
 import type { IconName } from './components/ui.tsx';
 import { Activity } from './views/Activity.tsx';
 import { Dashboard } from './views/Dashboard.tsx';
@@ -226,6 +226,7 @@ export function App() {
       </div>
       <Palette />
       <Toasts />
+      <Tips />
     </>
   );
 }

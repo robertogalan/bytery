@@ -2,10 +2,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { STAGES, presetById } from '../core.ts';
-import type { Agent, Task } from '../core.ts';
+import type { Agent, StageId, Task } from '../core.ts';
 import { errText } from '../api.ts';
 import { toast, useList, useStepsOf } from '../store.ts';
-import { agentMap, asset, cx, statusOf, stripClass } from '../lib.ts';
+import { agentMap, asset, cx, roleOf, statusOf, stripClass } from '../lib.ts';
 import type { NodeStatus } from '../lib.ts';
 import { useSlider } from './hooks.ts';
 
@@ -66,12 +66,13 @@ const KEYS = (
 );
 const broken = new Set<string>();
 export function useAgents(): Record<string, Agent> { return agentMap(useList('agents')); }
-export function Avatar({ id, size = 28 }: { id: string; size?: number }) {
+/** `bare` leaves the label and tooltip to the parent, for avatars that sit inside something already named. */
+export function Avatar({ id, size = 28, bare }: { id: string; size?: number; bare?: boolean }) {
   const a = useAgents()[id];
   const [bad, setBad] = useState(broken.has(id));
   const [ready, setReady] = useState(false);
   return (
-    <span className="av" style={{ width: size, height: size, background: `hsl(${a?.hue ?? 220} 40% 36%)` }} role="img" aria-label={a ? `${a.name}, ${a.machine}` : id} title={a ? `${a.name}: ${a.machine}` : id}>
+    <span className="av" style={{ width: size, height: size, background: `hsl(${a?.hue ?? 220} 40% 36%)` }} {...(bare ? { 'aria-hidden': true } : { role: 'img', 'aria-label': a ? `${a.name}, ${a.machine}` : id, title: a ? `${a.name}: ${a.machine}` : id })}>
       {KEYS}
       {!bad && <img src={asset(`avatars/${id}.webp`)} alt="" className={ready ? 'on' : ''} ref={el => { if (el?.complete && el.naturalWidth) setReady(true); }} onLoad={() => setReady(true)} onError={() => { broken.add(id); setBad(true); }} />}
     </span>
@@ -176,14 +177,51 @@ export function StatusChip({ st }: { st: NodeStatus }) {
 export const RiskChip = ({ t }: { t: Task }) => <span className={cx('chip', t.risk === 'High' ? 'bad' : t.risk === 'Medium' && 'warn')}>{t.risk} risk</span>;
 export const DiffN = ({ t }: { t: Task }) => t.add == null ? null : <span className="diffn"><span className="a">+<Tick v={t.add} /></span> <span className="d">-<Tick v={t.del ?? 0} /></span></span>;
 export const Pri = ({ p }: { p: Task['pri'] }) => <span className={`pri ${p}`} title={`${p === 'Med' ? 'Medium' : p} priority`} role="img" aria-label={`${p === 'Med' ? 'Medium' : p} priority`}><i /><i /><i /></span>;
+const DOES: Record<StageId, string> = {
+  planner: 'Turns what you wrote into tasks with a clear finish line.', builder: 'Writes the code.', gates: 'Runs the project\'s own checks.', security: 'Looks for unsafe code.',
+  tester: 'Runs the tests and writes the missing ones.', reviewer: 'Reads the change against what you asked for.', shipper: 'Opens the pull request and deploys.', qa: 'Checks the result against every finish line.',
+};
+const DOT_WORD: Record<string, string> = { done: 'Done.', now: 'Working now.', fail: 'Failed.', skip: 'Not needed here.', on: '', '': 'Waiting.' };
+/** The pipeline as eight small round avatars. Each one says who it is, what it does and where it stands. */
+function Dots({ label, cls }: { label: string; cls: (s: StageId) => string }) {
+  const ag = useAgents();
+  return (
+    <span className="strip" role="group" aria-label={label}>
+      {STAGES.map(s => {
+        const c = cls(s), tip = `${ag[s]?.name ?? s}, ${roleOf(ag[s], s)}. ${DOES[s]} ${DOT_WORD[c] ?? ''}`.trim();
+        return <span key={s} className={cx('dot', c)} data-tip={tip} role="img" aria-label={tip}><Avatar id={s} size={16} bare /></span>;
+      })}
+    </span>
+  );
+}
 export function PresetStrip({ id }: { id: string }) {
   const runs = id ? presetById(id).runs : STAGES;
-  return <span className="preset-strip" title="Stages this preset runs">{STAGES.map(s => <i key={s} className={runs.includes(s) ? 'on' : ''} />)}</span>;
+  return <Dots label="Stages this kind of work runs" cls={s => (runs.includes(s) ? 'on' : 'skip')} />;
 }
-/** The eight-segment mini pipeline: where a task is right now. It reads its own steps, so only this strip renders when one changes. */
+/** Where a task is right now. It reads its own steps, so only this strip renders when one changes. */
 export function Strip({ task }: { task: Task }) {
   const steps = useStepsOf(task.id), round = Math.max(1, task.round);
-  return <span className="strip" title="Pipeline position">{STAGES.map(s => <i key={s} className={stripClass(statusOf(task, steps, round, s))} />)}</span>;
+  return <Dots label="Pipeline position" cls={s => stripClass(statusOf(task, steps, round, s))} />;
+}
+
+/** One tooltip for anything with data-tip. It is fixed to the viewport, so a scrolling column or a card never clips it. */
+export function Tips() {
+  const [tip, setTip] = useState<{ text: string; x: number; y: number; below: boolean } | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => {
+      const el = (e.target as Element | null)?.closest?.('[data-tip]');
+      if (!el) { setTip(null); return; }
+      const r = el.getBoundingClientRect();
+      setTip({ text: el.getAttribute('data-tip')!, x: Math.min(Math.max(r.left + r.width / 2, 140), innerWidth - 140), y: r.top < 70 ? r.bottom + 8 : r.top - 8, below: r.top < 70 });
+    };
+    const hide = () => setTip(null);
+    document.addEventListener('pointerover', show);
+    document.addEventListener('focusin', show);
+    document.addEventListener('scroll', hide, true);
+    document.addEventListener('pointerdown', hide);
+    return () => { document.removeEventListener('pointerover', show); document.removeEventListener('focusin', show); document.removeEventListener('scroll', hide, true); document.removeEventListener('pointerdown', hide); };
+  }, []);
+  return tip && <div className={cx('tip', tip.below && 'below')} role="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>;
 }
 export const stateChip = (s: Task['state']) => s === 'Running' ? 'run' : s === 'Blocked' ? 'warn' : s === 'Done' || s === 'Review' ? 'ok' : '';
 
