@@ -109,7 +109,7 @@ export default memo(function Settings({ p }: { p: Project }) {
         <section>
           <h2>Environments</h2><p>Task pull requests target staging when it is on, and the production branch otherwise. One provider serves all three.</p>
           <div className="envs">
-            {env('Preview', <span className="mono faint">bytery/&lt;task-id&gt;</span>, 'Every task, automatic')}
+            {env('Preview', <span className="mono c faint">bytery/&lt;task-id&gt;</span>, 'Every task, automatic')}
             {env('Staging', <span className="env-branch"><Switch on={d.branchStaging !== null} label="Use a staging branch" onChange={on => up({ branchStaging: on ? 'staging' : null })} />{d.branchStaging !== null ? <input className="input mono" value={d.branchStaging} aria-label="Staging branch" onChange={e => up({ branchStaging: e.target.value })} /> : <span className="faint">Off</span>}</span>, 'Merges when checks pass')}
             {env('Production', <input className="input mono" value={d.branchMain} aria-label="Production branch" onChange={e => up({ branchMain: e.target.value })} />, SHIP_RULE[p.autonomy])}
           </div>

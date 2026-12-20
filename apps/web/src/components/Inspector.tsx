@@ -100,7 +100,7 @@ export const Inspector = memo(function Inspector({ task, project, detail, steps,
             {detail.findings.map(g => (
               <div key={g.group}>
                 <h4>{g.group}<span className="n">{g.items.length}</span></h4>
-                {g.items.length ? <ul>{g.items.map((f, k) => <li key={k}><span>{f.text}</span><span className="mono faint">{f.file}</span></li>)}</ul> : <p className="faint">None found.</p>}
+                {g.items.length ? <ul>{g.items.map((f, k) => <li key={k}><span>{f.text}</span><span className="mono c faint">{f.file}</span></li>)}</ul> : <p className="faint">None found.</p>}
               </div>
             ))}
             <p className="more-hint flush">Checked against the intent, {count(task.criteria.length, 'acceptance criterion', 'acceptance criteria')}, {count(project?.criteria.length ?? 0, 'review criterion', 'review criteria')} and the decisions log.</p>
@@ -109,7 +109,7 @@ export const Inspector = memo(function Inspector({ task, project, detail, steps,
         {tab === 'guide' && detail?.guide && (
           <div className="guide">
             <p className="why">{detail.guide.why}</p>
-            <ol>{detail.guide.steps.map((s, k) => <li key={k}><span className="k">{k + 1}</span><div><b>{s.title}</b><p>{s.why}</p><div className="files">{s.files.map(f => <span className="mono" key={f}>{f}</span>)}</div></div></li>)}</ol>
+            <ol>{detail.guide.steps.map((s, k) => <li key={k}><span className="k">{k + 1}</span><div><b>{s.title}</b><p>{s.why}</p><div className="files">{s.files.map(f => <span className="mono c" key={f}>{f}</span>)}</div></div></li>)}</ol>
           </div>
         )}
         {tab === 'preview' && task.preview && (

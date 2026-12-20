@@ -268,7 +268,7 @@ As built. `docs/ARCHITECTURE.md` has the layout, the HTTP API and the engine rul
 - Access: local mode binds to 127.0.0.1 with no login. Server mode has one password and HTTPS behind a reverse proxy.
 - Tests: Vitest (unit, API, engine on a fake runner) and Playwright (browser flows).
 - Claude only in v1. The runner sits behind an interface so another engine can be added later.
-- Type: IBM Plex Sans for the interface, IBM Plex Mono for ids, code and output, Space Mono for agent names and display text. The wordmark is the bytery.com block logo, drawn as a vector.
+- Type: Albert Sans for the interface, Sora for titles and agent names (the robertogalan.com set). IBM Plex Mono only for code: souls, commands, diffs, paths, output.
 
 ## 13. Out of scope for v1
 

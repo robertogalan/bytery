@@ -31,7 +31,7 @@ const Facts = memo(function Facts({ task, project, steps, rounds }: { task: Task
     <aside className="panel" aria-label="Task facts">
       <div className="side-card"><h3>Task</h3><dl className="kv">
         <dt>Intent</dt><dd title={task.intent}>{task.intent}</dd>
-        <dt>Branch</dt><dd className="mono">{task.branch ?? faint('Not created yet')}</dd>
+        <dt>Branch</dt><dd className="mono c">{task.branch ?? faint('Not created yet')}</dd>
         <dt>Pull request</dt><dd>{task.pr ? (/^https?:/.test(task.pr) ? <a className="link" href={task.pr} target="_blank" rel="noreferrer">{prLabel(task.pr)}</a> : `${task.pr}, ${task.state === 'Done' ? 'merged' : 'open'}`)
           : faint(isLocalRepo(project?.repo ?? '') ? 'None (local repository)' : 'Not opened yet')}</dd>
         <dt>Preview</dt><dd>{task.preview ? <a className="mono link" href={asUrl(task.preview)} target="_blank" rel="noreferrer">{task.preview}</a>
