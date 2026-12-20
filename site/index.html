@@ -81,7 +81,7 @@
     <figure><a href="shots/board.webp" data-zoom><div class="shot"><img src="shots/board-s.webp" width="960" height="600" alt="Board screen" loading="lazy" decoding="async"></div></a><figcaption><b>Board</b>Write an intent and the Planner turns it into cards. Each card moves from Inbox to Done, by the crew or by you.</figcaption></figure>
     <figure><a href="shots/run.webp" data-zoom><div class="shot"><img src="shots/run-s.webp" width="960" height="600" alt="Run screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run</b>The pipeline as a live graph. Every agent is a node, and you steer with one click: pause, stop, skip a stage.</figcaption></figure>
     <figure><a href="shots/run-blocked.webp" data-zoom><div class="shot"><img src="shots/run-blocked-s.webp" width="960" height="600" alt="Run, blocked screen" loading="lazy" decoding="async"></div></a><figcaption><b>Run, blocked</b>A task that needs you says why and links to its question. Answer it, retry the stage or raise the budget.</figcaption></figure>
-    <figure><a href="shots/inbox.webp" data-zoom><div class="shot"><img src="shots/inbox-s.webp" width="960" height="600" alt="Inbox screen" loading="lazy" decoding="async"></div></a><figcaption><b>Inbox</b>Agents ask with numbered choices. The Chief of staff answers what it can before a question reaches you.</figcaption></figure>
+    <figure><a href="shots/inbox.webp" data-zoom><div class="shot"><img src="shots/inbox-s.webp" width="960" height="600" alt="Inbox screen" loading="lazy" decoding="async"></div></a><figcaption><b>Inbox</b>Agents ask with numbered choices. The Chief of staff answers what it can first, and the same question is never asked twice.</figcaption></figure>
     <figure><a href="shots/activity.webp" data-zoom><div class="shot"><img src="shots/activity-s.webp" width="960" height="600" alt="Activity screen" loading="lazy" decoding="async"></div></a><figcaption><b>Activity</b>Everything the crew did, newest first. Headlines by default, key exchanges and the full transcript on request.</figcaption></figure>
     <figure><a href="shots/crew.webp" data-zoom><div class="shot"><img src="shots/crew-s.webp" width="960" height="600" alt="Crew screen" loading="lazy" decoding="async"></div></a><figcaption><b>Crew</b>Each agent has an avatar, a name, a model and a soul.md you can edit. The reply contract is fixed in code.</figcaption></figure>
     <figure><a href="shots/guardrails.webp" data-zoom><div class="shot"><img src="shots/guardrails-s.webp" width="960" height="600" alt="Guardrails screen" loading="lazy" decoding="async"></div></a><figcaption><b>Guardrails</b>Every rule, the layer that enforces it, how often it fired and a switch.</figcaption></figure>
@@ -125,6 +125,8 @@
     <div><b>Your Claude subscription</b>Bytery uses the Claude Code login on the machine it runs on. It takes no API keys.</div>
     <div><b>Claude Code does the work</b>Bytery starts Claude Code headless in the task's worktree and reads its event stream. It has no agent loop of its own.</div>
     <div><b>Your own setup stays out</b>A run loads only the skills and MCP servers you gave that agent in Bytery. Your personal plugins and memory are left out.</div>
+    <div><b>Any stack</b>Bytery is written in TypeScript. Your project can be Python, Swift, Go, Rust or anything else Claude Code writes and your machine builds. Checks are your own shell commands.</div>
+    <div><b>Asked once</b>A repeated question reuses the answer you already gave. Saving a missing setting unblocks every task that was waiting on it.</div>
     <div><b>Plain git</b>Every task is a branch in its own worktree and ends as a pull request. Agents never push; only the ship step does.</div>
     <div><b>Evals before changes</b>Edit an agent's soul, then run the suite of planted bugs and forbidden commands before the change goes live.</div>
   </div>
@@ -138,7 +140,7 @@
 <i>$ </i>npm install
 <i>$ </i>npm run build
 <i>$ </i>npm start</pre>
-  <p class="note">Then open http://127.0.0.1:4400. Version 0.1, MIT license. TypeScript throughout: React and Vite in the browser, Fastify and SQLite on the server.</p>
+  <p class="note">Then open http://127.0.0.1:4400. Version 0.1, MIT license. Deploy providers and the browser check in QA are aimed at web apps. Other kinds of project stop at the pull request.</p>
 </section>
 </main>
 
