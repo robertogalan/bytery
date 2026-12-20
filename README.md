@@ -2,7 +2,7 @@
 
 # Bytery
 
-A visual home for Claude Code. You describe what you want built; a crew of agents plans it, builds it in
+A minimal UI for Claude Code. You describe what you want built; a crew of agents plans it, builds it in
 its own git worktree, runs your checks, reviews it, ships it and verifies it, while you watch the pipeline
 run as a live graph.
 
