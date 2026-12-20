@@ -170,7 +170,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       // `connected` is the server's to say: it is true only when credentials are stored.
       next.deploy = { provider, config: deploy.config ?? cur.deploy.config, connected: secrets.has(cur.id, provider) };
     }
-    return store.put('projects', next);
+    const saved = store.put('projects', next);
+    if (deploy) engine.settingsChanged(cur.id);
+    return saved;
   });
   app.delete('/api/projects/:id', async req => { await engine.deleteProject(id(req)); return { ok: true }; });
   app.put('/api/projects/:id/secrets', async req => {
@@ -179,13 +181,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     onlyFields(provider, values, true);
     secrets.save(p.id, provider, values);
     store.put('projects', { ...p, deploy: { ...p.deploy, provider, connected: true } });
+    engine.settingsChanged(p.id);
     return { ok: true };
   });
   app.post('/api/projects/:id/promote', async req => { await engine.promote(id(req)); return { ok: true }; });
   app.post('/api/projects/:id/tasks', async req => { const b = S.tasks.parse(req.body); return engine.fileTasks(id(req), b.intent, b.preset); });
   app.post('/api/projects/:id/decisions', async req => {
     const p = need(store.get('projects', id(req)), 'project');
-    return store.put('decisions', { id: uid('d'), projectId: p.id, ts: Date.now(), text: S.decision.parse(req.body).text, taskId: null });
+    const d = store.put('decisions', { id: uid('d'), projectId: p.id, ts: Date.now(), text: S.decision.parse(req.body).text, taskId: null });
+    engine.triage(p.id, `The user added a decision to the project: ${d.text}`);
+    return d;
   });
   app.post('/api/projects/:id/automations', async req => {
     const p = need(store.get('projects', id(req)), 'project');

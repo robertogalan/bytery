@@ -102,6 +102,18 @@ requires the session cookie; local mode needs no login but only answers the app 
 - Questions: an agent's `question` card goes to the Chief of staff first. If it answers, the stage reruns
   with the answer. Otherwise the question goes to the Inbox and the task waits. `needs_human` from
   Security skips the Chief and can only be cleared from the Inbox.
+- The user is never asked the same thing twice. A question worded like one the user already answered gets
+  that answer with no model call. One worded like an open question makes the task wait on that question
+  (`hook`), and the Chief can point at an open question that means the same (`same_as`). One answer
+  requeues every task waiting on the question.
+- A deploy that never started (no token, a rejected name, no network: `DeployResult.id === null`) is not
+  sent to the Builder. Every task that hits it waits on one Shipper question for the project.
+- `settingsChanged(projectId)` runs when deploy settings or credentials are saved: tasks waiting on the
+  deploy question are requeued and the question is closed. It, a user answer and a new decision all call
+  `triage`, where the Chief rereads the open agent questions of the project and closes the ones the
+  change settled.
+- Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,
+  Swift and Python (pytest when a tests folder exists). Gates are shell commands, so any stack works.
 - Autonomy: `full-auto` ships any risk without approval, `low-risk` ships Low only, `before-ship` and
   `each-stage` always stop in Review. `each-stage` also pauses after every stage until Resume.
 - Shipping: one merge at a time per project. A failed production health check rolls the deploy back and

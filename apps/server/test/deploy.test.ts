@@ -256,6 +256,12 @@ describe('vercel provider (fake fetch)', () => {
     expect(f.reqs[0]).toMatchObject({ url: 'https://api.vercel.com/v9/projects/ledger', method: 'GET', headers: { Authorization: 'Bearer tok_123' } });
   });
 
+  it('makes any project name one Vercel accepts: lowercase, no spaces, never three dashes', async () => {
+    const f = fakeFetch({ status: 200, json: { id: 'prj_1' } });
+    await vercel(f.fetch).setup!(ctxFor(project('vercel', { projectName: 'My Notes --- App!' }), secrets));
+    expect(f.reqs[0].url).toBe('https://api.vercel.com/v9/projects/my-notes--app');
+  });
+
   it('setup: creates the project linked to the GitHub repo on 404, with teamId and projectName', async () => {
     const f = fakeFetch({ status: 404, json: { error: { code: 'not_found' } } }, { status: 200, json: { id: 'prj_2', name: 'my-site' } });
     const r = await vercel(f.fetch).setup!(ctxFor(project('vercel', { teamId: 'team_9', projectName: 'my-site' }, 'git@github.com:me/ledger.git'), secrets));

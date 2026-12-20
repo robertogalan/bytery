@@ -57,7 +57,7 @@ export const Run = memo(function Run({ id }: { id: string }) {
   const task = useStore(s => s.snap?.tasks.find(t => t.id === id));
   const detail = useStore(s => s.details[id]);
   const project = useStore(s => s.snap?.projects.find(p => p.id === task?.projectId));
-  const question = useStore(s => s.snap?.questions.find(q => q.taskId === id && q.status === 'open'));
+  const question = useStore(s => s.snap?.questions.find(q => q.status === 'open' && (q.taskId === id || (!!task?.needs && q.short === task.needs))));   // a task can wait on a question another task asked
   const liveSteps = useStepsOf(id), ag = useAgents();
   // Until the stored transcript arrives, show what the live feed already holds for this task.
   const feed = useStore(s => s.details[id] ? EMPTY : derive(`events:${id}`, s.snap?.events ?? EMPTY, l => l.filter(e => e.taskId === id)));

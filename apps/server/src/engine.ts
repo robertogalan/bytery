@@ -45,7 +45,7 @@ class Halt extends Error {
 
 type Card = { short: string; detail: string; options: string[] };
 type Outcome = { t: 'pass' } | { t: 'fail'; reason: string; user?: boolean } | { t: 'rerun' } | { t: 'wait' };
-type Pending = { qid: string; kind: 'agent' | 'security' | 'turns' | 'rounds' | 'planner' };
+type Pending = { qid: string; kind: 'agent' | 'security' | 'turns' | 'rounds' | 'planner' | 'deploy' };
 /** Engine state of one task that is not part of the wire types. */
 interface Ctx {
   /** Branch the task was cut from and ships to. */
@@ -73,14 +73,17 @@ interface Ctx {
   criteriaHit: string[];
   /** The commit that took this task's merge out of the base branch after a failed release. */
   reverted: string | null;
+  /** The user chose to ship this task without a preview deploy. */
+  noPreview: boolean;
 }
 const DAY = 86_400_000;
 const GATE_TIMEOUT = 600_000;
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null };
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, noPreview: false };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
 const BUDGET_OPTIONS = ['Raise the budget by 60 turns and continue', 'Stop and keep the branch', 'Split the rest into a new task'];
+const DEPLOY_OPTIONS = ['Try the deploy again', 'Go on without a preview for the waiting tasks'];
 const SECURITY_OPTIONS = ['Approve and continue', 'Send it back to the Builder', 'Stop the task'];
 const RISKS: Risk[] = ['Low', 'Medium', 'High'];
 const WRITERS: AgentId[] = ['builder', 'tester'];
@@ -119,7 +122,14 @@ export function detect(repoDir: string): { stack: string; gates: Gate[] } {
     const gates = ['lint', 'typecheck', 'test', 'build'].filter(s => pkg.scripts?.[s]).map(s => ({ name: s, cmd: `npm run ${s}` }));
     return { stack, gates };
   } catch { /* not a Node project */ }
-  for (const [file, stack] of [['pyproject.toml', 'Python'], ['Cargo.toml', 'Rust'], ['go.mod', 'Go']] as const) if (existsSync(path.join(repoDir, file))) return { stack, gates: [] };
+  const has = (f: string) => existsSync(path.join(repoDir, f));
+  const gate = (name: string, cmd: string): Gate => ({ name, cmd });
+  if (has('Cargo.toml')) return { stack: 'Rust', gates: [gate('build', 'cargo build'), gate('test', 'cargo test')] };
+  if (has('go.mod')) return { stack: 'Go', gates: [gate('vet', 'go vet ./...'), gate('test', 'go test ./...')] };
+  if (has('Package.swift')) return { stack: 'Swift', gates: [gate('build', 'swift build'), gate('test', 'swift test')] };
+  if (has('pyproject.toml') || has('requirements.txt')) return { stack: 'Python', gates: has('tests') || has('pytest.ini') ? [gate('test', 'python -m pytest')] : [] };
+  if (has('Gemfile')) return { stack: 'Ruby', gates: [] };
+  if (has('pom.xml') || has('build.gradle') || has('build.gradle.kts')) return { stack: 'JVM', gates: [] };
   return { stack: '', gates: [] };
 }
 
@@ -325,18 +335,46 @@ export function createEngine(deps: EngineDeps) {
 
   // ---------------------------------------------------------------- questions
 
+  const part2 = (title: string, body: string) => (body ? `## ${title}\n${body}` : '');
+
   const chiefPrompt = (project: Project, intent: string, from: AgentId, c: Card) => [
-    `${nameOf(from)} (${from}) has a question while working for the project "${project.name}". Answer it from the context below when you can. Escalate when the answer is a matter of taste, money, risk or anything the context does not settle.`,
+    `${nameOf(from)} (${from}) has a question while working for the project "${project.name}". Answer it from the context below when you can. Escalate when the answer is a matter of taste, money, risk or anything the context does not settle. The user must never be asked the same thing twice: when they already answered this, answer with what they said, and when an open question below already asks the same thing, escalate and set same_as to its id.`,
     `## Intent\n${intent}`,
     project.direction && `## Project direction\n${project.direction}`,
     `## Decisions log\n${list(store.all('decisions').filter(d => d.projectId === project.id).slice(-30).map(d => d.text)) || 'Empty.'}`,
+    `## Project settings\nDeploy provider: ${project.deploy.provider}. Deploy credentials: ${project.deploy.connected ? 'stored' : 'not stored'}.`,
+    // What the user already settled, oldest first, so a repeat of the same question never reaches them twice.
+    part2('Questions the user already answered in this project (a later answer wins)', list(store.all('questions').filter(q => q.status === 'answered' && q.answer && store.get('tasks', q.taskId)?.projectId === project.id).slice(-20).map(q => `${q.short} Answer: ${q.answer}`))),
+    part2('Open questions already waiting for the user', list(openAgentQuestions(project.id).filter(q => q.short !== c.short).map(q => `[${q.id}] ${q.short}`))),
     `## Question\n${c.short}\n${c.detail}\nOptions:\n${c.options.map((o, i) => `${i + 1}. ${o}`).join('\n')}`,
   ].filter(Boolean).join('\n\n');
+
+  const sameText = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, '') === b.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const inProject = (q: Question, projectId: string) => store.get('tasks', q.taskId)?.projectId === projectId;
+  /** Open questions an agent asked and a task is waiting on. */
+  const openAgentQuestions = (projectId: string) => store.all('questions').filter(q => q.status === 'open' && inProject(q, projectId) && ctxOf(q.taskId).pending?.qid === q.id && ctxOf(q.taskId).pending?.kind === 'agent');
+  /** The task waits on a question another task already asked, so the user sees it once and one answer serves both. */
+  function hook(task: Task, q: Question): Outcome {
+    setCtx(task.id, { pending: { qid: q.id, kind: 'agent' } });
+    say(atTask(task), 'chief', 'question', 1, `${task.id} waits on the question ${q.taskId} already asked: "${q.short}"`);
+    block(task.id, q.short);
+    return { t: 'wait' };
+  }
 
   /** An agent's question goes to the Chief of staff first, and to the Inbox only when it cannot answer. */
   async function question(task: Task, from: AgentId, c: Card, signal?: AbortSignal): Promise<Outcome> {
     const id = task.id, ctx = ctxOf(id);
     let suggestion = '';
+    // The same question, word for word: no model needed. An answer the user gave is reused, an open one is shared.
+    const before = store.all('questions').filter(q => inProject(q, task.projectId) && sameText(q.short, c.short));
+    const told = before.findLast(q => q.status === 'answered' && q.answer && !['chief', 'security', 'shipper'].includes(q.from));
+    if (told && ctx.chiefAnswers < 2) {
+      setCtx(id, { answer: `Question: ${c.short}\nAnswer given before: ${told.answer}`, chiefAnswers: ctx.chiefAnswers + 1 });
+      say(atTask(task), 'chief', 'question', 1, `${nameOf(from)} asked "${c.short}" again. The answer from before stands: ${told.answer}`);
+      return { t: 'rerun' };
+    }
+    const twin = openAgentQuestions(task.projectId).find(q => sameText(q.short, c.short));
+    if (twin) return hook(task, twin);
     // Two answers per stage at most, so an agent that keeps asking still reaches the user.
     if (ctx.chiefAnswers < 2) {
       try {
@@ -347,6 +385,8 @@ export function createEngine(deps: EngineDeps) {
           say(atTask(task), 'chief', 'question', 1, `I answered ${nameOf(from)}: "${c.short}" ${reply.answer}`);
           return { t: 'rerun' };
         }
+        const same = reply.same_as && openAgentQuestions(task.projectId).find(q => q.id === reply.same_as);
+        if (same) return hook(task, same);
         suggestion = reply.answer ?? '';
       } catch (e) {
         // A chief that breaks its contract must not swallow the question.
@@ -358,6 +398,59 @@ export function createEngine(deps: EngineDeps) {
     say(atTask(task), from, 'question', 1, c.short);
     block(id, c.short);
     return { t: 'wait' };
+  }
+
+  const waitingOn = (qid: string) => store.all('tasks').filter(t => ctxOf(t.id).pending?.qid === qid);
+
+  /**
+   * A deploy that never started (no token, a rejected name, no network) is not the code's fault, so the Builder is
+   * not asked to fix it. Every task that hits it waits on one question, and all of them go on when it is settled.
+   */
+  function deployQuestion(task: Task, note: string): Outcome {
+    const short = `The preview deploy cannot run: ${first(note, 160)}`;
+    const same = store.all('tasks').filter(t => t.projectId === task.projectId).map(t => ctxOf(t.id).pending)
+      .map(p => (p?.kind === 'deploy' ? store.get('questions', p.qid) : undefined)).find(q => q?.status === 'open');
+    const q = store.put('questions', same ? { ...same, short } : {
+      id: `q-${randomUUID().slice(0, 8)}`, taskId: task.id, from: 'shipper', short, suggestion: '', options: DEPLOY_OPTIONS, needsHuman: false, status: 'open', answer: null, createdAt: Date.now(),
+      detail: 'Nothing was deployed, so the code is not at fault. Fix the deploy settings of the project and every task waiting on this goes on by itself.',
+    });
+    setCtx(task.id, { pending: { qid: q.id, kind: 'deploy' } });
+    block(task.id, short);
+    return { t: 'wait' };
+  }
+
+  /** Deploy settings or credentials changed: tasks that waited on them try again, and the Chief looks at the open questions. */
+  function settingsChanged(projectId: string) {
+    const project = P(projectId);
+    store.kv.set(`setup:${projectId}:${project.deploy.provider}`, false);
+    for (const t of store.all('tasks').filter(t => t.projectId === projectId)) {
+      const pend = ctxOf(t.id).pending;
+      if (pend?.kind !== 'deploy') continue;
+      const q = store.get('questions', pend.qid);
+      if (q?.status === 'open') store.put('questions', { ...q, status: 'answered', answer: 'Closed by Bytery: the deploy settings changed.' });
+      setCtx(t.id, { pending: null });
+      say(atTask(t), 'system', 'system', 1, 'The deploy settings changed, so the deploy is tried again.');
+      if (t.state === 'Blocked') requeue(t.id);
+    }
+    triage(projectId, `The deploy settings of the project were just changed. Provider: ${project.deploy.provider}. Credentials: ${project.deploy.connected ? 'stored' : 'not stored'}. Settings: ${JSON.stringify(project.deploy.config)}.`);
+  }
+
+  /** Something changed that may settle open agent questions. The Chief closes the ones it now can answer; the rest stay for the user. */
+  function triage(projectId: string, change: string) {
+    spawn((async () => {
+      for (const q0 of store.all('questions').filter(q => q.status === 'open')) {
+        const task = store.get('tasks', q0.taskId);
+        const mine = () => { const p = ctxOf(q0.taskId).pending; return p?.qid === q0.id && p.kind === 'agent' && store.get('questions', q0.id)?.status === 'open'; };
+        if (!task || task.projectId !== projectId || task.state !== 'Blocked' || !mine()) continue;
+        const card = { short: q0.short, detail: q0.detail, options: q0.options } as Card;
+        const reply = await withSlot(() => ask('chief', task, { prompt: `${chiefPrompt(P(projectId), task.intent, q0.from as AgentId, card)}\n\n## What changed since this was asked\n${change}`, cwd: chatDir, cap: 8 })).then(r => r.reply, () => null);
+        if (!reply?.answer || reply.escalate || !mine()) continue;
+        store.put('questions', { ...q0, status: 'answered', answer: `${reply.answer} (answered by the Chief of staff)` });
+        addSupport(task.id, 'chief');
+        say(atTask(task), 'chief', 'question', 1, `I closed "${q0.short}" ${reply.answer}`);
+        for (const t of waitingOn(q0.id)) { setCtx(t.id, { pending: null, answer: `Question: ${q0.short}\nAnswer from the Chief of staff: ${reply.answer}` }); requeue(t.id); }
+      }
+    })());
   }
 
   function answer(qid: string, choice: number | 'own', text?: string): Question {
@@ -373,11 +466,18 @@ export function createEngine(deps: EngineDeps) {
     const ctx = ctxOf(task.id);
     if (ctx.pending?.qid !== q.id) return q;
     const kind = ctx.pending.kind;
+    if (kind === 'deploy') {
+      // One question, many tasks: all of them go on.
+      for (const t of waitingOn(q.id)) { setCtx(t.id, { pending: null, noPreview: choice === 1 }); if (t.state === 'Blocked') requeue(t.id); }
+      return q;
+    }
     setCtx(task.id, { pending: null });
+    // The same answer may settle what other tasks of this project are asking.
+    if (kind === 'agent' || kind === 'planner') triage(task.projectId, `The user just answered a question from ${task.id}.\nQuestion: ${q.short}\nAnswer: ${value}`);
     const stop = () => store.patch('tasks', task.id, { needs: 'Stopped by you. The branch is kept.' });
     if (kind === 'agent') {
-      setCtx(task.id, { answer: `Question: ${q.short}\nAnswer from the user: ${value}` });
-      requeue(task.id);
+      // Other tasks may be waiting on this same question.
+      for (const t of [task, ...waitingOn(q.id)]) { setCtx(t.id, { pending: null, answer: `Question: ${q.short}\nAnswer from the user: ${value}` }); requeue(t.id); }
     } else if (kind === 'planner') {
       spawn(withSlot(() => plan(P(task.projectId), task.intent, ctx.planPreset ?? undefined, { reuse: task, answer: `Question: ${q.short}\nAnswer from the user: ${value}`, auto: task.auto }))
         .then(() => pump(), e => { store.patch('tasks', task.id, { needs: `Planning failed: ${first(msg(e), 200)}` }); }));
@@ -569,8 +669,9 @@ export function createEngine(deps: EngineDeps) {
           } catch (e) { say(at, 'shipper', 'deploy', 1, `I pushed the branch but could not open the pull request: ${msg(e)}`); }
         }
       } else say(at, 'shipper', 'deploy', 2, 'This repository has no remote, so the branch stays local.');
-      if (project.deploy.provider !== 'none') {
+      if (project.deploy.provider !== 'none' && !ctxOf(id).noPreview) {
         const { res } = await deploy(task, project, 'preview', env.wt, task.branch!);
+        if (!res.ok && res.id === null) return deployQuestion(task, res.note);
         if (!res.ok) return { t: 'fail', reason: `The preview deploy failed: ${res.note}` };
         store.patch('tasks', id, { preview: res.url });
       }
@@ -1150,7 +1251,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   return {
-    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, moveTask, detail, pump, repoOf, wtOf, withSlot,
+    fileTasks, createProject, deleteProject, promote, steer, sendBack, approve, answer, settingsChanged, triage, moveTask, detail, pump, repoOf, wtOf, withSlot,
     /** Free-form model call for the chat sidebar. */
     runAgent,
     /** Called once a day by the automations loop. Level 3 detail and run folders are kept for 30 days after the work is over. */

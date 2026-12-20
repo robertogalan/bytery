@@ -67,7 +67,8 @@ export const CONTRACT_TEXT: Record<AgentId, string> = {
   chief: `{
   "answer": string | null,     // null when you cannot answer from context
   "escalate": boolean,
-  "short": string              // 18 words max
+  "short": string,             // 18 words max
+  "same_as": string | null     // id of an open question that already asks the same thing, else null
 }`,
   dispatcher: `{
   "automation": string,

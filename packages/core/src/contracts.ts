@@ -74,6 +74,8 @@ export const CONTRACTS = {
     answer: z.string().nullable(),
     escalate: z.boolean(),
     short: z.string().max(200),
+    /** Id of an open question that already asks the same thing. */
+    same_as: z.string().nullable().optional(),
   }),
 } as const;
 

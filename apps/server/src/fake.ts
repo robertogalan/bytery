@@ -120,7 +120,7 @@ export function createFakeRunner(o: { delayMs?: number } = {}): Runner {
           break;
         case 'chief':
           if (section(p, 'Chat')) return { text: 'This is the fake chief. Nothing needs you right now.', turns: 1, ok: true, guards };
-          reply = /ask the human/i.test(intent)
+          reply = /ask the human/i.test(intent) && !/enough to decide/.test(section(p, 'What changed since this was asked'))
             ? { answer: null, escalate: true, short: 'This one is yours to decide.' }
             : { answer: 'Use the simple one.', escalate: false, short: 'I answered from the project direction.' };
           break;

@@ -124,7 +124,8 @@ function vercelProvider(deps: DeployDeps): Provider {
 
   const ok = (r: Reply) => r.status >= 200 && r.status < 300;
   const why = (r: Reply) => `Vercel answered ${r.status}${r.body?.error?.message ? `: ${r.body.error.message}` : ''}`;
-  const projectName = (ctx: DeployCtx) => settings(ctx).projectName || ctx.project.id;
+  // Vercel takes lowercase letters, digits, '.', '_' and '-', up to 100 characters, and never three dashes in a row.
+  const projectName = (ctx: DeployCtx) => (settings(ctx).projectName || ctx.project.id).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/-{3,}/g, '--').replace(/^-+|-+$/g, '').slice(0, 100) || 'bytery-project';
   const NO_TOKEN = 'No Vercel token is stored for this project.';
 
   return {

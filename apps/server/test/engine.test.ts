@@ -777,3 +777,80 @@ describe('ship path', () => {
     expect(w.store.kv.get<{ findings: string }>(`ctx:${t.id}`)!.findings).toBe('Address these review comments on the pull request:\n- b.ts: Typo');
   });
 });
+
+describe('blockers that settle themselves', () => {
+  it('holds every task behind one question when the deploy cannot start, and goes on when the settings change', async () => {
+    const deployer = fakeDeployer();
+    let token = false;
+    const real = deployer.provider;
+    deployer.provider = id => ({ ...real(id), deploy: async ctx => (token ? real(id).deploy(ctx) : { ok: false, url: null, id: null, note: 'No Vercel token is stored for this project.' }) });
+    w = await world({ deployer });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', deploy: { provider: 'vercel', config: {}, connected: false } });
+    const [a] = await w.engine.fileTasks(w.project.id, 'First small fix', 'quick-fix');
+    const [b] = await w.engine.fileTasks(w.project.id, 'Second small fix', 'quick-fix');
+    await w.engine.idle();
+    // The Builder is not sent a problem it cannot fix: no new round, and one question for both tasks.
+    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Blocked', at: 'shipper', round: 1 });
+    const open = w.store.all('questions').filter(q => q.status === 'open');
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ from: 'shipper', short: 'The preview deploy cannot run: No Vercel token is stored for this project.' });
+    token = true;
+    w.engine.settingsChanged(w.project.id);
+    await w.engine.idle();
+    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null, round: 1 });
+    expect(w.store.all('questions').map(q => q.status)).toEqual(['answered']);
+  });
+
+  it('lets the waiting tasks go on without a preview when the user picks that', async () => {
+    const deployer = fakeDeployer();
+    const real = deployer.provider;
+    deployer.provider = id => ({ ...real(id), deploy: async () => ({ ok: false, url: null, id: null, note: 'Could not reach Vercel.' }) });
+    w = await world({ deployer });
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', deploy: { provider: 'vercel', config: {}, connected: true } });
+    const t = await w.go('Small fix');
+    expect(t.state).toBe('Blocked');
+    w.engine.answer(w.store.all('questions')[0]!.id, 1);
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', preview: null });
+  });
+
+  it('asks a repeated question once: the second task waits on the first one\'s question, and one answer serves both', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const [a] = await w.engine.fileTasks(w.project.id, 'First: ask the human which option to build', 'quick-fix');
+    const [b] = await w.engine.fileTasks(w.project.id, 'Second: ask the human which option to build', 'quick-fix');
+    await w.engine.idle();
+    const qs = w.store.all('questions');
+    expect(qs).toHaveLength(1);
+    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Blocked', needs: 'Which option should I build?' });
+    w.engine.answer(qs[0]!.id, 0);
+    await w.engine.idle();
+    for (const t of [a!, b!]) expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null });
+    // A third task asking the same thing later gets the earlier answer and never reaches the Inbox.
+    const c = await w.go('Third: ask the human which option to build');
+    expect(c.state).toBe('Review');
+    expect(w.store.all('questions')).toHaveLength(1);
+    expect(w.store.eventsOf(c.id).some(e => e.who === 'chief' && e.text.includes('The answer from before stands: The simple one'))).toBe(true);
+  });
+
+  it('has the Chief close an open question when a change settles it', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Please ask the human which option to build');
+    expect(t.state).toBe('Blocked');
+    w.engine.triage(w.project.id, 'The user added a decision. That is enough to decide this.');
+    await w.engine.idle();
+    expect(w.store.all('questions')[0]!.answer).toContain('answered by the Chief of staff');
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', needs: null });
+  });
+
+  it('leaves a question open when the change does not settle it', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Please ask the human which option to build');
+    w.engine.settingsChanged(w.project.id);
+    await w.engine.idle();
+    expect(w.task(t.id).state).toBe('Blocked');
+    expect(w.store.all('questions')[0]).toMatchObject({ status: 'open' });
+  });
+});

@@ -222,6 +222,16 @@ Rules:
 - Automations: per project, a preset started on a schedule or by an event (weekly dependency upgrade, nightly security audit, new GitHub issue labelled bug, task approved). The Dispatcher starts them. Each run is a normal task with the same gates, guardrails and budgets.
 - Autopilot for open PRs: the Shipper fixes failing checks, resolves merge conflicts and addresses review comments on open PRs, each as a commit on the same branch through the same gates. Each of the three is a switch.
 
+## 9.35 Questions that settle themselves
+
+- A repeated question is asked once. The same wording as an answered question reuses that answer; the same wording as an open question makes the task wait on it; the Chief of staff catches differently worded repeats. One answer serves every waiting task.
+- A deploy that cannot start because of settings (no token, a rejected project name) raises one question per project and never costs a Builder round. Saving the deploy settings closes it and the waiting tasks go on.
+- After every answer, saved setting and new decision the Chief of staff rereads the open questions of the project and closes the ones that are now settled.
+
+## 9.36 Any stack
+
+Bytery is written in TypeScript; the projects it builds can be in any language Claude Code can write and the host can build. Checks are shell commands per project. Defaults are detected for Node, Python, Rust, Go and Swift. Deploy providers and the QA browser check are aimed at web apps; other targets stop at the pull request.
+
 ## 9.4 Skills and MCP servers
 
 - Skills and MCP servers are assigned per agent, never globally. Defaults: ponytail on the Builder; impeccable on the Builder, Designer and QA; Playwright MCP on QA; Context7 MCP on the Explorer.
