@@ -11,3 +11,4 @@ test-results/
 playwright-report/
 mockup/avatars/src/
 .DS_Store
+site/shots-src/
