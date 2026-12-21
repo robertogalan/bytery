@@ -73,6 +73,10 @@ The home computers are avatars and nothing more. They have no technical effect: 
 | Designer | Tandy Color Computer 2 | Helps on interface work |
 | Dispatcher | Commodore 128 | Runs the automations |
 
+## The blueprint
+
+[The agent harness blueprint (PDF)](docs/agent-harness-blueprint.pdf) is a 10-page guide to the design behind Bytery, written for any agent harness. It has sixteen numbered parts, from the task contract and guardrails to loops, risk rating, recovery and evals. Each part lists its rules, the failure it prevents and one test that shows it works.
+
 ## How it is built
 
 ```
