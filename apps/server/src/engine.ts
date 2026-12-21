@@ -46,7 +46,7 @@ class Halt extends Error {
 
 type Card = { short: string; detail: string; options: string[] };
 type Outcome = { t: 'pass' } | { t: 'fail'; reason: string; user?: boolean } | { t: 'rerun' } | { t: 'wait' };
-type Pending = { qid: string; kind: 'agent' | 'security' | 'turns' | 'rounds' | 'planner' };
+type Pending = { qid: string; kind: 'agent' | 'security' | 'waiver' | 'turns' | 'rounds' | 'planner' };
 /** Engine state of one task that is not part of the wire types. */
 interface Ctx {
   /** Branch the task was cut from and ships to. */
@@ -76,15 +76,20 @@ interface Ctx {
   reverted: string | null;
   /** The task whose unshipped branch this one started from. It ships first. */
   onto: string | null;
+  /** Diff pattern findings of the last scan, as rule|file|line. The same ones a round later mean the Builder kept them on purpose. */
+  scanHits: string[];
+  /** Findings the user allowed for this task. Secrets can never be allowed. */
+  waived: string[];
 }
 const DAY = 86_400_000;
 const GATE_TIMEOUT = 600_000;
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, onto: null };
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, onto: null, scanHits: [], waived: [] };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
 const BUDGET_OPTIONS = ['Raise the budget by 60 turns and continue', 'Stop and keep the branch', 'Split the rest into a new task'];
 const DEPLOY_OPTIONS = ['I fixed the deploy settings'];
+const WAIVER_OPTIONS = ['Allow these lines in this task', 'Send it back to the Builder', 'Stop the task'];
 const SECURITY_OPTIONS = ['Approve and continue', 'Send it back to the Builder', 'Stop the task'];
 const RISKS: Risk[] = ['Low', 'Medium', 'High'];
 const WRITERS: AgentId[] = ['builder', 'tester'];
@@ -347,7 +352,7 @@ export function createEngine(deps: EngineDeps) {
   const part2 = (title: string, body: string) => (body ? `## ${title}\n${body}` : '');
 
   const chiefPrompt = (project: Project, intent: string, from: AgentId, c: Card) => [
-    `${nameOf(from)} (${from}) has a question while working for the project "${project.name}". Answer it from the context below when you can. Escalate when the answer is a matter of taste, money, risk or anything the context does not settle. The user must never be asked the same thing twice: when they already answered this, answer with what they said, and when an open question below already asks the same thing, escalate and set same_as to its id.`,
+    `${nameOf(from)} (${from}) has a question while working for the project "${project.name}". Answer it from the context below when you can. Escalate when the answer is a matter of taste, money, risk or anything the context does not settle. The user must never be asked the same thing twice: when they already answered this, answer with what they said, and when an open question below already asks the same thing, escalate and set same_as to its id. Never escalate a question about Bytery itself: its scan, its guardrails, its code, its decisions log, or who should do something outside the worktree. The user cannot answer those. Answer it yourself: the agent changes nothing outside its worktree, leaves a line the user already accepted exactly as it is, and finishes its stage. When the scan flags a line again, Bytery asks the user to allow it.`,
     `## Intent\n${intent}`,
     project.direction && `## Project direction\n${project.direction}`,
     `## Decisions log\n${list(store.all('decisions').filter(d => d.projectId === project.id).slice(-30).map(d => d.text)) || 'Empty.'}`,
@@ -493,6 +498,13 @@ export function createEngine(deps: EngineDeps) {
     } else if (kind === 'planner') {
       spawn(withSlot(() => plan(P(task.projectId), task.intent, ctx.planPreset ?? undefined, { reuse: task, answer: `Question: ${q.short}\nAnswer from the user: ${value}`, auto: task.auto }))
         .then(() => pump(), e => { store.patch('tasks', task.id, { needs: `Planning failed: ${first(msg(e), 200)}` }); }));
+    } else if (kind === 'waiver') {
+      if (choice === 0) {
+        setCtx(task.id, { waived: [...new Set([...ctx.waived, ...ctx.scanHits])] });
+        store.put('decisions', { id: `d-${randomUUID().slice(0, 8)}`, projectId: task.projectId, ts: Date.now(), taskId: task.id, text: `${task.id}: you allowed lines the scan flags, for this task only: ${ctx.scanHits.map(k => { const [rule, file, ...l] = k.split('|'); return `${file}: ${l.join('|')} (${rule})`; }).join('; ')}` });
+        requeue(task.id);
+      } else if (choice === 2) stop();
+      else { loopBack(task.id, `The user does not allow the lines the scan flagged. Remove them.\n${list(ctx.scanHits.map(k => k.split('|').slice(1).join(': ')))}\nThe user says: ${value}`, true); requeue(task.id); }
     } else if (kind === 'security') {
       if (choice === 0) { setCtx(task.id, { securityCleared: task.round }); requeue(task.id); }
       else if (choice === 2) stop();
@@ -588,13 +600,26 @@ export function createEngine(deps: EngineDeps) {
     async security(task, env, slot, step) {
       const id = task.id;
       const d = await git.diff(env.wt, env.base);
-      const hits = scanDiff(d.text, disabledFor(task.projectId));
+      const key = (h: { rule: string; file: string; line: string }) => `${h.rule}|${h.file}|${h.line}`;
+      const hits = scanDiff(d.text, disabledFor(task.projectId)).filter(h => h.guardrail === 'secrets' || !ctxOf(id).waived.includes(key(h)));
       if (hits.length) {
         const lines = hits.map(h => `${h.guardrail === 'secrets' ? 'Secret scan' : 'Diff pattern'}: ${h.rule} in ${h.file}: ${h.line}`);
-        sentBack(id, [...new Set(hits.map(h => h.guardrail))], 'security');
+        const keys = hits.map(key), kept = ctxOf(id).scanHits;
         store.patch('steps', step.id, { guard: lines[0]! });
+        // The Builder was told once and left the same lines in: only the user can accept them. A secret is never up for this.
+        if (hits.every(h => h.guardrail !== 'secrets' && kept.includes(key(h)))) {
+          store.bump('patterns');
+          const short = `Allow ${hits.length === 1 ? 'a line' : `${hits.length} lines`} the scan flags as risky (${[...new Set(hits.map(h => h.rule))].join(', ')})?`;
+          const q = store.put('questions', { id: `q-${randomUUID().slice(0, 8)}`, taskId: id, from: 'security', short, detail: `The Builder was asked to remove ${hits.length === 1 ? 'it' : 'them'} and kept ${hits.length === 1 ? 'it' : 'them'}, so the work needs ${hits.length === 1 ? 'it' : 'them'} or the Builder thinks it does.\n${list(hits.map(h => `${h.file}: ${h.line}`))}`, suggestion: '', options: WAIVER_OPTIONS, needsHuman: true, status: 'open', answer: null, createdAt: Date.now() });
+          setCtx(id, { pending: { qid: q.id, kind: 'waiver' }, scanHits: keys });
+          say(atTask(task), 'security', 'question', 1, short);
+          block(id, short);
+          return { t: 'wait' };
+        }
+        setCtx(id, { scanHits: keys });
+        sentBack(id, [...new Set(hits.map(h => h.guardrail))], 'security');
         for (const l of lines.slice(0, 5)) say(atTask(task), 'guard', 'guardrail', 1, l);
-        return { t: 'fail', reason: `The deterministic scan of the diff found problems. Remove them.\n${list(lines)}` };
+        return { t: 'fail', reason: `The deterministic scan of the diff found problems. Remove them.\n${list(lines)}\nIf the work truly needs one of these lines, leave it exactly as it is and finish: Bytery will ask the user to allow it. Do not ask the user about the scan, and never reword a line to get past it.` };
       }
       if (ctxOf(id).securityCleared === task.round) { say(atTask(task), 'security', 'verdict', 1, 'You approved this change in the Inbox, so I let it through.'); return { t: 'pass' }; }
       const { reply } = await ask('security', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${diffPart(d)}\n\n## Your job\nReview this diff for security problems. Pass it, fail it, or answer needs_human when only the user can accept the risk. Change nothing.` });
@@ -1151,7 +1176,7 @@ export function createEngine(deps: EngineDeps) {
       id, key, name: o.name, desc: o.desc ?? '', repo, stack: found.stack, branchMain: main, branchStaging: null,
       // With the fake runner the default gate is the one its "flaky" script trips, so the loop-back shows up in demos.
       gates: found.gates.length ? found.gates : runner.name === 'fake' ? [{ name: 'check', cmd: 'test ! -e .bytery-flaky' }] : [],
-      budgets: { turns: 200, rounds: 3 }, autonomy: 'low-risk',
+      budgets: { turns: 200, rounds: 100 }, autonomy: 'low-risk',
       deploy: { provider: o.deployProvider ?? 'none', config: {}, connected: false }, direction: '', criteria: [],
       defaultPreset: 'feature', url: '', health: 'unknown', seq: 0, createdAt: Date.now(),
     });

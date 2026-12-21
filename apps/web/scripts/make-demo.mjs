@@ -52,7 +52,7 @@ const CONFIG = {
 };
 const projects = D.PROJECTS.map((p, k) => ({
   id: p.id, key: p.key, name: p.name, desc: p.desc, repo: p.repo, stack: p.stack,
-  branchMain: 'main', branchStaging: 'staging', gates: GATES, budgets: { turns: 200, rounds: 3 }, autonomy: 'low-risk',
+  branchMain: 'main', branchStaging: 'staging', gates: GATES, budgets: { turns: 200, rounds: 100 }, autonomy: 'low-risk',
   deploy: { provider: p.deploy, config: (CONFIG[p.deploy] || (() => ({})))(p), connected: true },
   direction: D.DOCS[p.id]?.direction ?? `${p.name}: ${p.desc}.\n\nWrite who it is for, what matters and what you will not build. Every agent reads this before it starts.`,
   criteria: p.id === 'ledger' ? D.CRITERIA.map((c, i) => ({ id: `c${i + 1}`, ...c })) : [],

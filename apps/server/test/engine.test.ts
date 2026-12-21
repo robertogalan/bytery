@@ -904,3 +904,20 @@ describe('per-project switches', () => {
     expect(w.task(t.id).state).toBe('Done');
   });
 });
+
+describe('diff pattern waivers', () => {
+  it('asks the user once when the Builder keeps a flagged line, and allows exactly those lines', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('A migration that drops the old table', 'feature');
+    // Round 1 sends it back, round 2 has the same line: the engine asks instead of looping.
+    expect(t).toMatchObject({ state: 'Blocked', at: 'security', round: 2 });
+    const q = w.store.all('questions').find(x => x.status === 'open')!;
+    expect(q).toMatchObject({ from: 'security', needsHuman: true, options: ['Allow these lines in this task', 'Send it back to the Builder', 'Stop the task'] });
+    expect(q.detail).toContain('migrate.sql: DROP TABLE IF EXISTS old_notes;');
+    w.engine.answer(q.id, 0);
+    await w.engine.idle();
+    expect(w.task(t.id)).toMatchObject({ state: 'Review', round: 2 });
+    expect(w.store.all('decisions').some(d => d.text.includes('migrate.sql: DROP TABLE IF EXISTS old_notes; (destructive-sql)'))).toBe(true);
+  });
+});

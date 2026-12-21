@@ -57,14 +57,18 @@ h2{font-size:30px;line-height:1.2;max-width:26ch}
 .line span{font-size:14px;color:var(--quiet)}
 .line p{font-size:14px;line-height:1.45;margin-top:6px;max-width:15ch}
 .chief{display:flex;gap:16px;align-items:center;margin-top:44px;max-width:62ch}
-.chief img{width:48px;height:48px;border-radius:8px;flex:none}
+.chief img{width:112px;height:112px;border-radius:14px;flex:none}
+@media (max-width:600px){.chief img{width:80px;height:80px}}
 
 /* ---------- feature rows ---------- */
 .feat{display:grid;grid-template-columns:5fr 8fr;gap:56px;align-items:center}
 .feat.flip{grid-template-columns:8fr 5fr}.feat.flip .txt{order:2}
 .feat ul{list-style:none;padding:0;margin-top:22px;display:grid;gap:10px}
 .feat li{padding-left:20px;position:relative}
-.feat li::before{content:'';position:absolute;left:0;top:.62em;width:7px;height:7px;background:var(--lime)}
+.feat ul li::before{content:'';position:absolute;left:0;top:.62em;width:7px;height:7px;background:var(--lime)}
+.feat ol{list-style:none;padding:0;margin:22px 0;display:grid;gap:10px;counter-reset:how}
+.feat ol li{padding-left:30px;counter-increment:how}
+.feat ol li::before{content:counter(how);position:absolute;left:0;top:0;color:var(--lime);font-weight:700;font-variant-numeric:tabular-nums}
 
 /* ---------- every screen: tabs over a scroll-snap row ---------- */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:36px}

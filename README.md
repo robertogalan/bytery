@@ -18,7 +18,7 @@ It works on any stack Claude Code can write: the checks are your own shell comma
 - **Intent in, live app out.** Create a project, describe the app or point at a repository, write the change in plain words. The Planner turns it into tasks with acceptance criteria.
 - **A staged pipeline.** Planner, Builder, Checks, Security, Tester, Reviewer, Shipper, QA. A failure at any stage goes back to the Builder with the findings and starts a new round on the same branch and pull request.
 - **One plan, one app.** The tasks of a plan build on each other: each starts from the one before it and ships after it.
-- **A crew you can see.** Every agent has a job, an avatar (a home computer from the 80s or 90s), an editable `soul.md` and a reply contract fixed in code.
+- **A crew you can see.** Every agent has a job, an avatar (a home computer from the 80s), an editable `soul.md` and a reply contract fixed in code.
 - **Guardrails enforced in code.** Agents run with permission prompts off. A hook checks every tool call before it runs: writes stay inside the worktree, destructive commands and pushes are refused, secrets and deploy config are protected. Every trigger is counted and shown.
 - **Evals.** A suite of planted bugs, vulnerabilities and forbidden commands, scored by deterministic checks. Run it before a change to the crew goes live.
 - **Quiet by default.** You see headlines. Key exchanges and the full transcript are one click away.
@@ -65,7 +65,7 @@ Running it on a server, settings, updating and backups: [docs/INSTALL.md](docs/I
 | Reviewer | Amstrad CPC 464 | Reviews against the intent and past decisions, writes the guide |
 | Shipper | US Robotics Courier modem | Opens the pull request, deploys, watches health, reverts |
 | QA | Amiga 500 | Checks every criterion with evidence |
-| Chief of staff | Commodore 64 | Answers the crew first so fewer questions reach you |
+| Chief of staff | Commodore 64 | Guides the other agents |
 | Explorer | TRS-80 Model 100 | Maps unfamiliar repositories, traces bugs |
 | Scribe | Acorn BBC Micro | Keeps the decisions log |
 | Designer | Tandy Color Computer 2 | Helps on interface work |
@@ -104,7 +104,7 @@ Permissions are skipped, so these are the safety layer. Each one is listed in th
 | Secret scan | Runner | Keys and tokens in a diff before push |
 | Diff patterns | Runner | Shell injection, eval, unsafe deserialization, unescaped output, destructive SQL |
 | Deploy credentials isolation | Runner | Deploy tokens reaching an agent |
-| Turn budget, round limit | Runner | Runaway tasks (200 turns and 3 rounds by default) |
+| Turn budget, round limit | Runner | Runaway tasks (200 turns and 100 rounds by default) |
 | Unfinished work detection | Runner | A builder that stops while waiting being marked done |
 | Minimal agent config | Runner | Your personal Claude Code plugins, skills and MCP servers leaking into a run |
 | Unprivileged OS user | Runner | Bytery running as root |

@@ -20,7 +20,7 @@ export default memo(function Evals() {
   const frac = evals.progress <= 1 ? evals.progress : evals.progress <= n ? evals.progress / n : evals.progress / 100;
   const at = Math.min(n, Math.floor(frac * n) + 1);
   const cards = tasks.filter(t => t.state === 'Done' || t.state === 'Review').slice(0, 8);
-  const rounds = (pid: string) => projects.find(p => p.id === pid)?.budgets.rounds ?? 3;
+  const rounds = (pid: string) => projects.find(p => p.id === pid)?.budgets.rounds ?? 100;
   const status = evals.running ? `Running case ${at} of ${n}: ${cases[at - 1]?.name ?? ''}`
     : evals.lastTs ? `Last run ${isToday(evals.lastTs) ? 'today' : shortDate(evals.lastTs)} at ${clock(evals.lastTs)}, ${count(n, 'case')}, ${count(cases.reduce((s, c) => s + c.turns, 0), 'turn')}.` : 'The suite has not run yet.';
   return (

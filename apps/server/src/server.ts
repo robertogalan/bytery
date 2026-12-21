@@ -52,7 +52,7 @@ const S = {
   projectPatch: z.object({
     name: z.string().trim().min(1).max(80), desc: z.string(), repo: z.string(), stack: z.string(), branchMain: branch, branchStaging: branch.nullable(),
     gates: z.array(z.object({ name: z.string().min(1), cmd: z.string().min(1) })),
-    budgets: z.object({ turns: z.number().int().min(1).max(5000), rounds: z.number().int().min(0).max(20) }),
+    budgets: z.object({ turns: z.number().int().min(1).max(5000), rounds: z.number().int().min(0).max(1000) }),
     autonomy: z.enum(['each-stage', 'before-ship', 'low-risk', 'full-auto']),
     deploy: z.object({ provider: z.enum(PROVIDERS), config: z.record(z.string(), z.string()) }).partial(),
     direction: z.string(),

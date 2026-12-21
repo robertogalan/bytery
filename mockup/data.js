@@ -1,7 +1,7 @@
 /* Bytery mockup: all mock data lives here. Edit freely. */
 const AGENTS = [
   { id: 'chief', name: 'C64', role: 'Chief of staff', machine: 'Commodore 64', hue: 48, model: 'Opus 5.5', skills: [],
-    line: "Answers the crew first, so fewer questions reach you.",
+    line: "Guides the other agents.",
     soul: "# C64, Chief of staff\n\nI protect the human's attention.\n\n## How I think\n- I answer from project memory before I escalate.\n- I batch questions: one per task, never five.\n- I never approve a risk on the human's behalf.\n\n## How I talk\nWarm, one to three sentences.",
     contract: '{\n  "answer": string | null,\n  "escalate": boolean,\n  "short": string            // 18 words max\n}' },
   { id: 'planner', name: 'PC', role: 'Planner', machine: 'IBM PC 5150', hue: 215, model: 'Opus 5.5', skills: [],

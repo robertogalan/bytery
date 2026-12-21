@@ -166,7 +166,7 @@ function demoTransport(): Transport {
         const p: Project = {
           id: pid, key: name.replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase() || 'PRJ', name, desc: String(b.desc || intent.split('\n')[0] || ''),
           repo: repo || `github.com/you/${pid}`, stack: '', branchMain: 'main', branchStaging: 'staging',
-          gates: [], budgets: { turns: 200, rounds: 3 }, autonomy: 'low-risk',
+          gates: [], budgets: { turns: 200, rounds: 100 }, autonomy: 'low-risk',
           deploy: { provider: (b.deployProvider as Project['deploy']['provider']) || 'vercel', config: {}, connected: false },
           direction: '', criteria: [], defaultPreset: 'feature', url: '', health: 'unknown', seq: 0, createdAt: Date.now(),
         };

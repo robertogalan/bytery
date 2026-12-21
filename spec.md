@@ -9,7 +9,7 @@ A visual UI for Claude Code on an intent-based SDLC harness. The project is call
 2. Subscription only. Bytery uses the Claude Code subscription already logged in on the host (or a token from `claude setup-token`). No API keys, no per-token billing.
 3. Claude Code headless does the work. Bytery drives `claude -p` with stream-json input and output (or the Claude Agent SDK, which wraps the same thing). No interactive terminal sessions and no agent loop of its own.
 4. No permission prompts. Every agent runs with permissions skipped (the `--dangerously-skip-permissions` equivalent). Safety comes from guardrails (section 7), never from asking the user to approve tool calls.
-5. Every agent is a home computer from the 80s or 90s, with an avatar of the machine (keyboard or console only, no monitor), a name and a `soul.md`. The reply contract each agent must follow is fixed in code and shown read-only.
+5. Every agent is a home computer from the 80s, with an avatar of the machine (keyboard or console only, no monitor), a name and a `soul.md`. The reply contract each agent must follow is fixed in code and shown read-only.
 6. The SDLC is a live graph. Agents are nodes, handoffs are edges, loop-backs are visible.
 7. Quiet by default. The user sees headlines, and asks for more when they want it (section 6).
 8. Guardrails and evals are first-class, labelled features with their own screens and badges (sections 7 and 8).
@@ -69,7 +69,7 @@ Loop: a failed gate, a Security fail, a Tester fail, a Reviewer bug finding or a
 
 Budgets (defaults, editable per project):
 - 200 agent turns per task across all rounds and agents.
-- 3 loop-back rounds per task.
+- 100 loop-back rounds per task.
 - Hitting either one moves the card to Blocked with one question for the user.
 
 Iteration by the user: from Review or Done, write feedback on the card. That starts a new round on the same branch with the previous rounds as context. The card keeps a round history (v1, v2, v3), each with its diff, verdicts and the feedback that started it.
@@ -138,7 +138,7 @@ Enforced in code, outside the model (Claude Code hooks and the runner):
 - Secret files: SSH keys, cloud credentials and Bytery's own key file are never readable by an agent.
 - Secret scan on every diff before push.
 - Diff patterns: shell injection, `eval`, unsafe deserialization, unescaped template output, destructive SQL.
-- Budgets: 200 turns per task, 3 rounds, concurrency cap.
+- Budgets: 200 turns per task, 100 rounds, concurrency cap.
 - Unfinished-work detection: a builder that stops while "waiting for" something is marked incomplete, never done.
 - Minimal config per call: no user plugins or MCP servers leak into an agent run.
 - Runs as an unprivileged OS user.

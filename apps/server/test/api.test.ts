@@ -54,7 +54,7 @@ describe('projects', () => {
     const repo = await makeRepo({ 'package.json': JSON.stringify({ scripts: { test: 'node --test', build: 'tsc' }, devDependencies: { typescript: '5' } }) });
     const r = await call('POST', '/api/projects', { name: 'Ledger', desc: 'Second one', repo });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ id: 'ledger-2', key: 'LED2', stack: 'typescript', gates: [{ name: 'test', cmd: 'npm run test' }, { name: 'build', cmd: 'npm run build' }], budgets: { turns: 200, rounds: 3 }, deploy: { provider: 'none', connected: false } });
+    expect(r.body).toMatchObject({ id: 'ledger-2', key: 'LED2', stack: 'typescript', gates: [{ name: 'test', cmd: 'npm run test' }, { name: 'build', cmd: 'npm run build' }], budgets: { turns: 200, rounds: 100 }, deploy: { provider: 'none', connected: false } });
     expect((await call('DELETE', '/api/projects/ledger-2')).body).toEqual({ ok: true });
     expect(existsSync(w.engine.repoOf('ledger-2'))).toBe(false);
     rmSync(repo, { recursive: true, force: true });

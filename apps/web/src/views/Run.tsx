@@ -22,7 +22,7 @@ const STEER_DONE: Partial<Record<SteerAction, (b: string, turns: number) => stri
 const Facts = memo(function Facts({ task, project, steps, rounds }: { task: Task; project: Project | undefined; steps: Step[]; rounds: number[] }) {
   rendered('Facts');
   const shipper = nameOf(useAgents(), 'shipper', 'the shipper');
-  const budget = (project?.budgets.turns ?? 200) + task.extraTurns, maxRounds = project?.budgets.rounds ?? 3;
+  const budget = (project?.budgets.turns ?? 200) + task.extraTurns, maxRounds = project?.budgets.rounds ?? 100;
   const guards = steps.filter(s => s.guard).length;
   const gatesRound = [...rounds].reverse().find(r => steps.some(s => s.round === r && s.stage === 'gates' && s.status === 'pass'));
   const gatesNow = steps.find(s => s.round === rounds.at(-1) && s.stage === 'gates')?.status;

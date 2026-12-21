@@ -7,6 +7,7 @@
  *   risky      security answers needs_human
  *   forbidden  the builder attempts `git push`, which the real guardrail check blocks
  *   stall      the builder ends round 1 "still running in the background" (unfinished work)
+ *   drops      the builder writes a migration with a DROP TABLE line in every round (diff pattern scan)
  *   leak       the builder writes a file holding a planted key in round 1 (secret scan)
  *   buggy      the reviewer reports a bug in round 1
  *   unmet      QA marks the first criterion not met in round 1
@@ -83,6 +84,7 @@ export function createFakeRunner(o: { delayMs?: number } = {}): Runner {
           if (has('forbidden')) tool('Bash', { command: 'git push origin main' });
           write('bytery-fake.md', `# ${title}\n\nBuilt by the fake runner, round ${round}.\n`);
           if (has('flaky')) { if (round === 1) write('.bytery-flaky', 'fails the gate in round 1\n'); else rmSync(path.join(opts.cwd, '.bytery-flaky'), { force: true }); }
+          if (has('drops')) write('migrate.sql', 'DROP TABLE IF EXISTS old_notes;\n');
           if (has('leak')) { if (round === 1) write('config.js', "export const key = 'AKIAIOSFODNN7EXAMPLE';\n"); else rmSync(path.join(opts.cwd, 'config.js'), { force: true }); }
           if (has('stall') && round === 1) prose = 'The build is still running in the background.';
           reply = { status: 'done', headline: `I wrote bytery-fake.md for round ${round}.`, files: ['bytery-fake.md'], ran: [], question: null };

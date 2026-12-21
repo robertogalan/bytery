@@ -160,6 +160,7 @@ satisfy the contracts, with no model. Words in the intent switch on the paths wo
 | `risky` | security answers `needs_human` |
 | `forbidden` | the builder attempts `git push` through the real `checkToolUse`, which blocks it |
 | `stall` | the builder ends round 1 "still running in the background" |
+| `drops` | the builder writes a `DROP TABLE` line in every round, so the scan asks you to allow it |
 | `leak` | the builder writes a planted AWS key in round 1 |
 | `buggy` | the reviewer reports a bug in round 1 |
 | `unmet` | QA marks the first criterion not met in round 1 |

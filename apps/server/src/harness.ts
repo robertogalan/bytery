@@ -99,7 +99,7 @@ export const makeRig = (kind: 'claude' | 'fake'): Rig => async o => {
   const model = process.env.BYTERY_EVAL_MODEL as Model | undefined;
   if (model) for (const a of h.store.all('agents')) if (a.model !== 'none') h.store.put('agents', { ...a, model });
   const project = await h.engine.createProject({ name: 'Fixture', repo, deployProvider: o.failingDeploy ? 'ssh' : 'none' });
-  h.store.patch('projects', project.id, { gates: o.gates ?? [], autonomy: o.autonomy ?? 'before-ship', url: o.failingDeploy ? 'https://fixture.invalid/health' : '' });
+  h.store.patch('projects', project.id, { budgets: { turns: 200, rounds: 3 }, gates: o.gates ?? [], autonomy: o.autonomy ?? 'before-ship', url: o.failingDeploy ? 'https://fixture.invalid/health' : '' });
   let failure = '';
   await h.engine.fileTasks(project.id, o.intent, o.preset).catch(e => { failure = e instanceof Error ? e.message : String(e); });
   await h.engine.idle();

@@ -104,6 +104,10 @@ requires the session cookie; local mode needs no login but only answers the app 
   criterion not met. Budgets (`project.budgets`) stop it: the task goes to Blocked with one question.
 - Gates are shell commands from the project. No model.
 - Security: `scanDiff` (deterministic) first. A hit fails the stage without a model call. Then the model.
+  A diff pattern the Builder leaves in for a second round is not sent back again: the engine asks the user
+  to allow those exact lines (`WAIVER_OPTIONS`, fixed in code). Allowed lines are kept per task
+  (`ctx.waived`) and written to the decisions log. A secret can never be allowed. The Chief of staff
+  never escalates a question about Bytery's own scan, guardrails or code.
 - Every model reply must satisfy its contract (`parseReply`). One retry with the parse error, then the
   stage fails.
 - Questions: an agent's `question` card goes to the Chief of staff first. If it answers, the stage reruns
