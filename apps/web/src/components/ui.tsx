@@ -178,7 +178,7 @@ export function StatusChip({ st }: { st: NodeStatus }) {
     default: return <span className="chip" key="pending">Waiting</span>;
   }
 }
-export const RiskChip = ({ t }: { t: Task }) => <span className={cx('chip', t.risk === 'High' ? 'bad' : t.risk === 'Medium' && 'warn')}>{t.risk} risk</span>;
+export const RiskChip = ({ t }: { t: Task }) => <span className={cx('chip', t.risk === 'High' ? 'bad' : t.risk === 'Medium' && 'warn')} data-tip={t.riskWhy ?? 'A first guess from the words of the task. It is rated again from the code once the Builder has written it.'} tabIndex={0}>{t.risk} risk</span>;
 export const DiffN = ({ t }: { t: Task }) => t.add == null ? null : <span className="diffn"><span className="a">+<Tick v={t.add} /></span> <span className="d">-<Tick v={t.del ?? 0} /></span></span>;
 export const Pri = ({ p }: { p: Task['pri'] }) => <span className={`pri ${p}`} title={`${p === 'Med' ? 'Medium' : p} priority`} role="img" aria-label={`${p === 'Med' ? 'Medium' : p} priority`}><i /><i /><i /></span>;
 const DOES: Record<StageId, string> = {

@@ -340,10 +340,42 @@ export function looksUnfinished(resultText: string): boolean {
   return /\b(waiting (for|on|until)|i('| wi)ll (check|report|let you know|be notified|follow up)|once (it|that|the \w+) (finishes|completes|is done)|still running|in the background)\b/i.test(resultText.slice(-600));
 }
 
-/** Rough risk rating from what a task touches. The Planner may only raise it. */
+/** A first guess from the words of one task, before any code exists. rateDiff replaces it once there is a diff. */
 export function rateRisk(text: string, files: string[] = []): 'Low' | 'Medium' | 'High' {
   const hay = `${text}\n${files.join('\n')}`.toLowerCase();
-  if (/\b(payment|billing|stripe|invoice total|money|auth|login|password|session|token|migration|schema|delete|drop|deploy|secret|permission|webhook)\b/.test(hay)) return 'High';
-  if (/\b(api|database|query|email|upgrade|dependency|config|cache|queue|cron)\b/.test(hay)) return 'Medium';
+  if (/\b(payments?|billing|stripe|invoice total|money|auth\w*|passwords?|migrations?|schema|drop|secrets?|permissions?|webhooks?)\b/.test(hay)) return 'High';
+  if (/\b(api|database|query|email|upgrade|dependency|config|cache|queue|cron|login|sessions?|tokens?|delete|deploy)\b/.test(hay)) return 'Medium';
   return 'Low';
+}
+
+const HIGH_FILES: [RegExp, string][] = [
+  [/(^|\/)[^/]*(auth|login|session|passw|token|permission|acl)[^/]*$/i, 'sign-in or permissions'],
+  [/(^|\/)[^/]*(payment|billing|checkout|invoice|stripe)[^/]*$/i, 'money'],
+  [/(^|\/)(\.github\/workflows\/|Dockerfile|docker-compose|vercel\.json|netlify\.toml|\.env)/i, 'how it is built or deployed'],
+];
+const MEDIUM_FILES: [RegExp, string][] = [
+  [/(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|pyproject\.toml|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?)$/, 'dependencies'],
+  [/(^|\/)(migrations?|schema)([./]|$)|\.sql$|(^|\/)(db|database|models?)([./]|$)/i, 'database code'],
+  [/(^|\/)(api|routes?|server|controllers?|handlers?|middleware)([./]|$)/i, 'server code'],
+  [/(^|\/)[^/]*config[^/]*$|\.(ya?ml|toml)$/i, 'configuration'],
+];
+/** Files that cannot break a running app. */
+const SAFE_FILE = /\.(md|txt|css|scss|svg|png|jpe?g|webp|gif|ico|woff2?)$|(^|\/)(docs?|tests?|__tests__|fixtures)\/|(^|\/)(\.gitignore|\.editorconfig|\.env\.(example|sample)|tsconfig[^/]*\.json|(eslint|prettier|vitest|jest|playwright|babel)[^/]*)$/i;
+/** A change to tables that already hold data. Adding a table is not one. */
+const SCHEMA_CHANGE = /^[+-].*\b(ALTER\s+TABLE|DROP\s+(TABLE|COLUMN|INDEX)|RENAME\s+(TABLE|COLUMN))\b/im;
+
+/**
+ * Risk of a change, read from the change itself: which files it touches, what the scan finds in it and how
+ * large it is. Deterministic, so the same diff always gets the same rating and the reason can be shown.
+ */
+export function rateDiff(d: { text: string; files: string[]; add: number; del: number }): { risk: 'Low' | 'Medium' | 'High'; why: string } {
+  const code = d.files.filter(f => !SAFE_FILE.test(f) && !isTestFile(f));
+  const hit = (rules: [RegExp, string][]) => [...new Set(rules.filter(([re]) => code.some(f => re.test(f))).map(([, what]) => what))];
+  const scan = [...new Set(scanDiff(d.text).map(h => h.rule))];
+  const high = [...hit(HIGH_FILES), ...(SCHEMA_CHANGE.test(d.text) ? ['tables that already hold data'] : []), ...(scan.length ? [`code the scan flags (${scan.join(', ')})`] : [])];
+  if (high.length) return { risk: 'High', why: `It changes ${high.join(', ')}.` };
+  const size = d.add + d.del;
+  const medium = [...hit(MEDIUM_FILES), ...(size > 600 ? [`${size} lines`] : []), ...(code.length > 15 ? [`${code.length} code files`] : [])];
+  if (medium.length) return { risk: 'Medium', why: `It changes ${medium.join(', ')}.` };
+  return { risk: 'Low', why: code.length ? `A small change to ${code.length === 1 ? 'one code file' : `${code.length} code files`}, none of them sensitive.` : 'Only text, styles, images or tests changed.' };
 }

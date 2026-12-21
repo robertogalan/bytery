@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkToolUse, scanDiff, weakenedTests, looksUnfinished, rateRisk, parseReply, PRESETS, DEFAULT_AGENTS, STAGES, SUPPORT, CONTRACT_TEXT } from '../src/index.ts';
+import { checkToolUse, scanDiff, weakenedTests, looksUnfinished, rateDiff, rateRisk, parseReply, PRESETS, DEFAULT_AGENTS, STAGES, SUPPORT, CONTRACT_TEXT } from '../src/index.ts';
 
 const wt = '/data/worktrees/led-14';
 const bash = (command: string, extra = {}) => checkToolUse({ tool: 'Bash', input: { command }, worktree: wt, ...extra });
@@ -138,6 +138,23 @@ describe('runner checks', () => {
     expect(rateRisk('Stripe webhook retries')).toBe('High');
     expect(rateRisk('Speed up the availability query')).toBe('Medium');
     expect(rateRisk('Make the header less tall on phones')).toBe('Low');
+    expect(rateRisk('Settings: background color, font and size')).toBe('Low');
+  });
+  it('rates a change from its diff, and says why', () => {
+    const d = (files: string[], text = '', add = 20, del = 2) => rateDiff({ files, text, add, del });
+    expect(d(['public/editor.js', 'public/styles.css', 'README.md'])).toMatchObject({ risk: 'Low' });
+    expect(d(['docs/notes.md', 'test/a.test.js']).why).toBe('Only text, styles, images or tests changed.');
+    expect(d(['src/routes/notes.js'])).toEqual({ risk: 'Medium', why: 'It changes server code.' });
+    expect(d(['package.json', 'src/ui.js']).risk).toBe('Medium');
+    expect(d(['src/ui.js'], '', 700, 10).risk).toBe('Medium');
+    expect(d(['src/auth.js'])).toEqual({ risk: 'High', why: 'It changes sign-in or permissions.' });
+    expect(d(['src/db.js'], '+db.exec("CREATE TABLE IF NOT EXISTS settings (k TEXT)");')).toEqual({ risk: 'Medium', why: 'It changes database code.' });
+    expect(d(['src/db.js'], '+db.exec("ALTER TABLE notes ADD COLUMN pinned INTEGER");').why).toBe('It changes tables that already hold data.');
+    expect(d(['eslint.config.js', '.env.example', 'public/app.js']).risk).toBe('Low');
+    expect(d(['vercel.json']).risk).toBe('High');
+    expect(d(['src/notes.js'], '+++ b/src/notes.js\n+db.exec("DROP TABLE notes");').why).toContain('destructive-sql');
+    // A test named after a sensitive area is still a test.
+    expect(d(['test/auth.test.js']).risk).toBe('Low');
   });
 });
 

@@ -208,7 +208,7 @@ Rules:
 
 ## 9.2 Review, risk and context
 
-- Risk rating: the Planner rates every task low, medium or high (touches money, auth, data migrations, deploy config or protected paths raise it). Low risk ships on its own once QA passes; medium and high wait for approval. The rule is a project setting.
+- Risk rating: the Planner's rating is a first guess. Once the Builder has written the change, the rating is read from the diff (sign-in, money and deploy files, a change to tables that already hold data, or scan findings are high; dependencies, server and database code, configuration or a large change are medium; the rest is low) and the reason is shown. Low risk ships on its own once QA passes; medium and high wait for approval. The rule is a project setting.
 - Review against intent: the Reviewer checks the diff against the intent, the acceptance criteria, the decisions log and the project's review criteria. Findings are grouped as Bugs, Maintainability and Non-blocking. Only Bugs send the task back.
 - Guide before diff: the Reviewer writes a guide (why the change exists, then the files in reading order with one line each). It is a tab on the task, ahead of the raw diff.
 - Review criteria: plain-language rules per project ("money math uses integer cents"). They run on every change and are listed on the Guardrails screen as their own layer.

@@ -87,6 +87,8 @@ export interface Task {
   at: StageId | null;
   pri: Priority;
   risk: Risk;
+  /** Why the task has this rating. Set once a diff exists; before that the rating is a guess from the task's words. */
+  riskWhy?: string;
   labels: string[];
   /** Current round, 0 before the first run. */
   round: number;

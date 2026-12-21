@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  CONTRACT_TEXT, Card_TEXT, PRESETS, inside, looksUnfinished, parseReply, presetById, rateRisk, scanDiff, weakenedTests,
+  CONTRACT_TEXT, Card_TEXT, PRESETS, inside, looksUnfinished, parseReply, presetById, rateDiff, rateRisk, scanDiff, weakenedTests,
 } from '@bytery/core';
 import type {
   AgentId, Column, ContractId, EventKind, Gate, Level, Preset, Project, Question, Reply, Risk, StageId, Step, StepStatus,
@@ -580,6 +580,12 @@ export function createEngine(deps: EngineDeps) {
       if (reply.status === 'question' && reply.question) return question(task, 'builder', reply.question, slot.ac.signal);
       setCtx(id, { answer: '', chiefAnswers: 0 });
       const d = await commit(task, env, task.title);
+      // The rating follows what was actually changed, so it can go down as well as up.
+      const rated = rateDiff(d);
+      if (rated.risk !== task.risk || rated.why !== task.riskWhy) {
+        if (rated.risk !== task.risk) say(atTask(task), 'system', 'system', 2, `Risk is ${rated.risk} now, it was ${task.risk}. ${rated.why}`);
+        store.patch('tasks', id, { risk: rated.risk, riskWhy: rated.why });
+      }
       if (store.get('guardrails', 'unfinished')?.on && (looksUnfinished(text) || reply.status !== 'done')) {
         const why = `Unfinished work: ${nameOf('builder')} stopped before the work was done. ${reply.headline}`;
         sentBack(id, ['unfinished'], 'builder');
@@ -1163,7 +1169,7 @@ export function createEngine(deps: EngineDeps) {
     }
     const preset = presetId ?? (PRESETS.some(p => p.id === reply.preset) ? reply.preset : project.defaultPreset);
     return reply.tasks.map((t, i) => {
-      const risk = RISKS[Math.max(RISKS.indexOf(reply.risk), RISKS.indexOf(rateRisk(`${intent}\n${t.title}`)))]!;
+      const risk = RISKS[Math.max(RISKS.indexOf(reply.risk), RISKS.indexOf(rateRisk(`${t.title}\n${t.criteria.join('\n')}`)))]!;
       const fields = { title: t.title, preset, risk, labels: t.labels, criteria: t.criteria.map(text => ({ text, met: null, evidence: '' })), state: landing(project), at: null, needs: null };
       const task = i === 0 && o.reuse ? store.patch('tasks', o.reuse.id, fields) : newTask(project, { ...fields, intent, auto: o.auto });
       if (presetById(preset).runs.includes('planner')) store.put('steps', { id: `${task.id}:1:planner`, taskId: task.id, round: 1, stage: 'planner', status: 'pass', turns: used, secs: 0, startedAt: Date.now(), output: null, guard: null });
@@ -1386,6 +1392,13 @@ export function createEngine(deps: EngineDeps) {
       for (const t of store.all('tasks')) if ((ctxOf(t.id).pending?.kind as string) === 'deploy') { setCtx(t.id, { pending: null }); if (t.state === 'Blocked') store.patch('tasks', t.id, { state: 'Queued', needs: null }); }
       // A task left waiting on a question that was dismissed before dismissing moved tasks on.
       for (const q of store.all('questions').filter(q => q.status === 'dismissed')) if (waitingOn(q.id).length) dismiss(q.id);
+      // Every task is rated from the diff it kept, so a change to the rating rules reaches old tasks too.
+      for (const t of store.all('tasks')) {
+        const text = store.kv.get<string>(`ctx:${t.id}:diff`);
+        if (!text) continue;
+        const rated = rateDiff({ text, files: [...text.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(m => m[1]!), add: t.add ?? 0, del: t.del ?? 0 });
+        if (rated.risk !== t.risk || rated.why !== t.riskWhy) store.patch('tasks', t.id, { risk: rated.risk, riskWhy: rated.why });
+      }
       pump();
     },
     /** Resolves when no task is running and no background work is left. Tests wait on this. */

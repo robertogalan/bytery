@@ -141,6 +141,10 @@ requires the session cookie; local mode needs no login but only answers the app 
 - Stacking: a task that starts while another task of the project waits in Review branches from that task's branch (`ctx.onto`), so a plan of several tasks builds one app and not one copy each. Its diff is taken against the task below, and it cannot ship before that one.
 - Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,
   Swift and Python (pytest when a tests folder exists). Gates are shell commands, so any stack works.
+- Risk: before any code exists a task carries a guess (`rateRisk` on its own title and criteria, never on
+  the whole intent, and the Planner's rating when higher). After every Builder pass `rateDiff` replaces
+  it from the diff: files touched, scan findings and size. It can go down, and `task.riskWhy` holds the
+  reason the web shows.
 - Autonomy: `full-auto` ships any risk without approval, `low-risk` ships Low only, `before-ship` and
   `each-stage` always stop in Review. `each-stage` also pauses after every stage until Resume.
 - Shipping: one merge at a time per project. A failed production health check rolls the deploy back and
