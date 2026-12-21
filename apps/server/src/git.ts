@@ -87,7 +87,7 @@ export async function commitAll(wt: string, message: string): Promise<string | n
 }
 
 /** The tree of the working directory as it is now, built with a throwaway index so the agent's index is untouched. */
-async function workTree(wt: string): Promise<string> {
+export async function workTree(wt: string): Promise<string> {
   const gitDir = await git(wt, ['rev-parse', '--absolute-git-dir']);
   const index = path.join(gitDir, `bytery-index-${process.pid}-${Date.now()}`);
   const env = { GIT_INDEX_FILE: index };

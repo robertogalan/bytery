@@ -312,6 +312,29 @@ export function scanDiff(diff: string, disabled: string[] = []): DiffFinding[] {
   return out;
 }
 
+/**
+ * Tests a diff removed or loosened: a deleted test file, a test switched off, or more assertions taken out
+ * than put in. A hint for the Reviewer, not a verdict: a test can be wrong and need to go.
+ */
+export function weakenedTests(diff: string): string[] {
+  const out: string[] = [];
+  const CHECK = /\b(expect|assert\w*|should)\s*[.(]|^\s*(it|test)\s*\(/, OFF = /\b(it|test|describe)\.(skip|todo)\s*\(|\bx(it|describe)\s*\(|@pytest\.mark\.skip|\bt\.Skip\(/;
+  for (const chunk of diff.split(/^diff --git /m).slice(1)) {
+    const file = /^a\/(\S+) b\//.exec(chunk)?.[1] ?? '';
+    if (!isTestFile(file)) continue;
+    if (/^deleted file mode/m.test(chunk)) { out.push(`${file}: the test file was deleted`); continue; }
+    let gone = 0, added = 0, off = 0;
+    for (const l of chunk.split('\n')) {
+      if (l.startsWith('+++') || l.startsWith('---')) continue;
+      if (l.startsWith('-') && CHECK.test(l.slice(1))) gone++;
+      if (l.startsWith('+')) { if (CHECK.test(l.slice(1))) added++; if (OFF.test(l)) off++; }
+    }
+    if (off) out.push(`${file}: ${off === 1 ? 'a test was' : `${off} tests were`} switched off`);
+    if (gone > added) out.push(`${file}: ${gone - added} more ${gone - added === 1 ? 'check' : 'checks'} removed than added`);
+  }
+  return out;
+}
+
 /** A builder that ends its turn waiting for something is not done. */
 export function looksUnfinished(resultText: string): boolean {
   return /\b(waiting (for|on|until)|i('| wi)ll (check|report|let you know|be notified|follow up)|once (it|that|the \w+) (finishes|completes|is done)|still running|in the background)\b/i.test(resultText.slice(-600));

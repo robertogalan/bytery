@@ -921,3 +921,33 @@ describe('diff pattern waivers', () => {
     expect(w.store.all('decisions').some(d => d.text.includes('migrate.sql: DROP TABLE IF EXISTS old_notes; (destructive-sql)'))).toBe(true);
   });
 });
+
+describe('stalls, setup trouble and checked files', () => {
+  it('stops a task that fails the same check for the same reason three rounds in a row', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship', gates: [{ name: 'lint', cmd: 'bytery-no-such-command' }] });
+    const t = await w.go('Add a streak counter');
+    expect(t).toMatchObject({ state: 'Blocked', at: 'gates', round: 3 });
+    const q = w.store.all('questions').find(x => x.status === 'open')!;
+    expect(q.short).toContain('Stalled: 3 rounds in a row failed at');
+    expect(q.options[0]).toBe('Try again with a fresh diagnosis');
+    // A check that could not run is named as a setup problem, and round 3 was told the last fix did not work.
+    const d = w.engine.detail(t.id);
+    expect(d.events.some(e => e.text.includes('could not run. It looks like a setup problem'))).toBe(true);
+    expect(d.rounds[1]).toContain('could not run');
+    w.engine.answer(q.id, 1);
+    expect(w.task(t.id).needs).toContain('Stopped by you');
+  });
+
+  it('refuses an approval when the files changed after the crew checked them', async () => {
+    w = await world();
+    w.store.patch('projects', w.project.id, { autonomy: 'before-ship' });
+    const t = await w.go('Add a streak counter');
+    expect(t.state).toBe('Review');
+    writeFileSync(path.join(w.engine.wtOf(t.id), 'late.txt'), 'added after QA\n');
+    await expect(w.engine.approve(t.id)).rejects.toThrow('changed after the crew checked them');
+    expect(w.task(t.id).state).toBe('Review');
+    rmSync(path.join(w.engine.wtOf(t.id), 'late.txt'));
+    expect((await w.engine.approve(t.id)).state).toBe('Done');
+  });
+});

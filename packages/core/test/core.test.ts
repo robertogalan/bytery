@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkToolUse, scanDiff, looksUnfinished, rateRisk, parseReply, PRESETS, DEFAULT_AGENTS, STAGES, SUPPORT, CONTRACT_TEXT } from '../src/index.ts';
+import { checkToolUse, scanDiff, weakenedTests, looksUnfinished, rateRisk, parseReply, PRESETS, DEFAULT_AGENTS, STAGES, SUPPORT, CONTRACT_TEXT } from '../src/index.ts';
 
 const wt = '/data/worktrees/led-14';
 const bash = (command: string, extra = {}) => checkToolUse({ tool: 'Bash', input: { command }, worktree: wt, ...extra });
@@ -192,5 +192,17 @@ describe('hook process', () => {
     expect(spawnSync(process.execPath, [hook], { input: 'not json', env: { PATH: process.env.PATH!, BYTERY_WORKTREE: wt }, encoding: 'utf8' }).status).toBe(2);
     expect(run({ tool_name: 'Bash', tool_input: { command: 'cat /d/key' }, cwd: wt }, { BYTERY_WORKTREE: wt, BYTERY_DATA: '/d' }).status).toBe(2);
     expect(run({ tool_name: 'Bash', tool_input: { command: 'touch x' }, cwd: '/etc' }).status).toBe(2);
+  });
+});
+
+describe('weakenedTests', () => {
+  it('names deleted, switched-off and thinned tests, and leaves the rest alone', () => {
+    const diff = [
+      'diff --git a/src/sum.test.ts b/src/sum.test.ts', 'deleted file mode 100644', '--- a/src/sum.test.ts', '+++ /dev/null', '-expect(sum([1])).toBe(1);',
+      'diff --git a/test/login.test.js b/test/login.test.js', '--- a/test/login.test.js', '+++ b/test/login.test.js', "-  expect(res.status).toBe(200);", "-  expect(res.body.ok).toBe(true);", "+  it.skip('logs in', () => {", "+  expect(res).toBeDefined();",
+      'diff --git a/src/app.js b/src/app.js', '--- a/src/app.js', '+++ b/src/app.js', '-assert(x);',
+      'diff --git a/test/more.test.js b/test/more.test.js', '--- a/test/more.test.js', '+++ b/test/more.test.js', "+  expect(a).toBe(1);",
+    ].join('\n');
+    expect(weakenedTests(diff)).toEqual(['src/sum.test.ts: the test file was deleted', 'test/login.test.js: a test was switched off', 'test/login.test.js: 1 more check removed than added']);
   });
 });

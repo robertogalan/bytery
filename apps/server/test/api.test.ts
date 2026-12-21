@@ -248,6 +248,13 @@ describe('deploy credentials', () => {
     expect(w.store.get('projects', 'ledger')!.deploy.connected).toBe(false);
   });
 
+  it('a decision can be retired', async () => {
+    const d = (await call('POST', '/api/projects/ledger/decisions', { text: 'Deploy with the stored token.' })).body as { id: string };
+    expect((await call('DELETE', `/api/decisions/${d.id}`)).body).toEqual({ ok: true });
+    expect(w.store.get('decisions', d.id)).toBeFalsy();
+    expect((await call('DELETE', `/api/decisions/${d.id}`)).status).toBe(404);
+  });
+
   it('a project logo is a small picture and nothing else', async () => {
     const logo = 'data:image/webp;base64,UklGRhIAAABXRUJQVlA4';
     expect((await call('PATCH', '/api/projects/ledger', { logo })).status).toBe(200);

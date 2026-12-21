@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  CONTRACT_TEXT, Card_TEXT, PRESETS, inside, looksUnfinished, parseReply, presetById, rateRisk, scanDiff,
+  CONTRACT_TEXT, Card_TEXT, PRESETS, inside, looksUnfinished, parseReply, presetById, rateRisk, scanDiff, weakenedTests,
 } from '@bytery/core';
 import type {
   AgentId, Column, ContractId, EventKind, Gate, Level, Preset, Project, Question, Reply, Risk, StageId, Step, StepStatus,
@@ -46,7 +46,7 @@ class Halt extends Error {
 
 type Card = { short: string; detail: string; options: string[] };
 type Outcome = { t: 'pass' } | { t: 'fail'; reason: string; user?: boolean } | { t: 'rerun' } | { t: 'wait' };
-type Pending = { qid: string; kind: 'agent' | 'security' | 'waiver' | 'turns' | 'rounds' | 'planner' };
+type Pending = { qid: string; kind: 'agent' | 'security' | 'waiver' | 'turns' | 'rounds' | 'stall' | 'planner' };
 /** Engine state of one task that is not part of the wire types. */
 interface Ctx {
   /** Branch the task was cut from and ships to. */
@@ -80,15 +80,29 @@ interface Ctx {
   scanHits: string[];
   /** Findings the user allowed for this task. Secrets can never be allowed. */
   waived: string[];
+  /** The last failure as stage and cause, and how many rounds in a row ended on it. */
+  stall: { sig: string; n: number } | null;
+  /** The exact files the crew checked when the task reached Review. Approve ships these and nothing else. */
+  verified: string | null;
 }
 const DAY = 86_400_000;
 const GATE_TIMEOUT = 600_000;
-const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, onto: null, scanHits: [], waived: [] };
+const CTX0: Ctx = { base: '', leadDone: false, explorer: '', designer: '', findings: '', answer: '', chiefAnswers: 0, pending: null, pendingReason: '', prNumber: null, extraRounds: 0, securityCleared: null, skip: false, planPreset: null, sentBy: null, criteriaHit: [], reverted: null, onto: null, scanHits: [], waived: [], stall: null, verified: null };
 interface Slot { ac: AbortController; why: 'stop' | 'skip' | 'retry' | 'sendback' | 'shutdown' | null; note: string }
 interface Env { wt: string; repoDir: string; base: string }
 
 const BUDGET_OPTIONS = ['Raise the budget by 60 turns and continue', 'Stop and keep the branch', 'Split the rest into a new task'];
 const DEPLOY_OPTIONS = ['I fixed the deploy settings'];
+const STALL_OPTIONS = ['Try again with a fresh diagnosis', 'Stop and keep the branch', 'Split the rest into a new task'];
+/** Rounds in a row that may end on the same failure before the task stops. */
+const STALL_AT = 3;
+/** A check that could not run at all: the command, a script or the dependencies are missing. */
+const SETUP_TROUBLE = /command not found|: not found\s*$|Missing script|ERR_MODULE_NOT_FOUND[\s\S]*node_modules|Cannot find (module|package) '[^./]|No module named|EADDRINUSE|ENOSPC|ECONNREFUSED/m;
+/** What failed, without the numbers and paths that differ from run to run. */
+const signature = (stage: string, reason: string) => {
+  const rest = reason.split('\n').slice(1).filter(l => l.trim()), telling = rest.filter(l => /fail|error|not ok|expected|✗|×/i.test(l));
+  return `${stage}|${[first(reason), ...(telling.length ? telling : rest).slice(0, 8)].join('|').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 900)}`;
+};
 const WAIVER_OPTIONS = ['Allow these lines in this task', 'Send it back to the Builder', 'Stop the task'];
 const SECURITY_OPTIONS = ['Approve and continue', 'Send it back to the Builder', 'Stop the task'];
 const RISKS: Risk[] = ['Low', 'Medium', 'High'];
@@ -302,16 +316,17 @@ export function createEngine(deps: EngineDeps) {
     if (s) store.patch('steps', id, { status, secs: s.secs + Math.round((Date.now() - (s.startedAt ?? Date.now())) / 1000) });
   }
 
-  function breach(id: string, kind: 'turns' | 'rounds') {
+  function breach(id: string, kind: 'turns' | 'rounds' | 'stall') {
     const task = T(id), project = P(task.projectId);
-    const needs = kind === 'turns'
+    const needs = kind === 'stall' ? `Stalled: ${ctxOf(id).stall?.n ?? STALL_AT} rounds in a row failed at ${task.at ? nameOf(task.at) : 'the same stage'} for the same reason.`
+      : kind === 'turns'
       ? `Turn budget reached: ${task.turns} of ${project.budgets.turns + task.extraTurns} turns used.`
       : `Round limit reached: ${task.round - 1} loop-backs, the budget is ${project.budgets.rounds + ctxOf(id).extraRounds}.`;
-    store.bump(kind);
+    if (kind !== 'stall') store.bump(kind);
     say(atTask(task), 'guard', 'guardrail', 1, needs);
     const q = store.put('questions', {
-      id: `q-${randomUUID().slice(0, 8)}`, taskId: id, from: 'chief', short: needs, detail: `${task.id} stopped at ${task.at ? nameOf(task.at) : 'the end of the line'}. Its branch and work are kept.`,
-      suggestion: '', options: BUDGET_OPTIONS, needsHuman: false, status: 'open', answer: null, createdAt: Date.now(),
+      id: `q-${randomUUID().slice(0, 8)}`, taskId: id, from: 'chief', short: needs, detail: kind === 'stall' ? `The same fix was tried and failed each time, so more rounds would not help. Its branch and work are kept.\n${clip(ctxOf(id).pendingReason, 1200)}` : `${task.id} stopped at ${task.at ? nameOf(task.at) : 'the end of the line'}. Its branch and work are kept.`,
+      suggestion: '', options: kind === 'stall' ? STALL_OPTIONS : BUDGET_OPTIONS, needsHuman: false, status: 'open', answer: null, createdAt: Date.now(),
     });
     setCtx(id, { pending: { qid: q.id, kind } });
     addSupport(id, 'chief');
@@ -510,8 +525,9 @@ export function createEngine(deps: EngineDeps) {
       else if (choice === 2) stop();
       else { sentBack(task.id, ['security-review'], 'security'); loopBack(task.id, `Security needs a change: ${q.short}\n${q.detail}\nThe user says: ${value}`, true); requeue(task.id); }
     } else if (choice === 0) {
-      store.patch('tasks', task.id, { extraTurns: task.extraTurns + 60 });
+      if (kind !== 'stall') store.patch('tasks', task.id, { extraTurns: task.extraTurns + 60 });
       if (kind === 'rounds') { setCtx(task.id, { extraRounds: ctx.extraRounds + 1 }); loopBack(task.id, ctx.pendingReason || 'One more round', true); }
+      if (kind === 'stall') { setCtx(task.id, { stall: null }); loopBack(task.id, `${ctx.pendingReason}\n\nThis failed ${STALL_AT} rounds in a row and the user asked for one more try. Start the diagnosis over: the cause you assumed is probably wrong.`, true); }
       requeue(task.id);
     } else if (choice === 2) {
       const rest = newTask(P(task.projectId), {
@@ -553,7 +569,8 @@ export function createEngine(deps: EngineDeps) {
   const STAGE: Record<Exclude<StageId, 'planner'>, (task: Task, env: Env, slot: Slot, step: Step) => Promise<Outcome>> = {
     async builder(task, env, slot, step) {
       const id = task.id, ctx = ctxOf(id);
-      const prompt = brief(task) + part('Explorer report', ctx.explorer) + part('Findings from the previous round', ctx.findings)
+      const earlier = store.artifacts(id).rounds.slice(1, -1).map((r, i) => `Round ${i + 2} started because: ${r}`);
+      const prompt = brief(task) + part('Explorer report', ctx.explorer) + part('Earlier rounds, oldest first. Each one was tried and was not enough, so do not repeat it', list(earlier.slice(-12))) + part('Findings from the previous round', ctx.findings)
         + part('Designer notes', ctx.designer) + part('Answer to your question', ctx.answer)
         + '\n\n## Your job\nWork in the current directory, which is this task\'s own git worktree. Do not commit, push or switch branches: the pipeline commits for you. If you are waiting on something, you are not done.';
       const timer = setInterval(() => { git.snapshot(env.wt, id).catch(() => {}); }, deps.wipMs ?? 240_000);
@@ -592,7 +609,14 @@ export function createEngine(deps: EngineDeps) {
         output += `$ ${g.cmd}\n${r.output.trimEnd()}\n[exit ${r.code}]\n\n`;
         store.patch('steps', step.id, { output: tail(output, 200_000) });
         say(atTask(task), 'gates', 'gate', 1, r.code === 0 ? `${g.name} passed.` : `${g.name} failed with exit code ${r.code}.`);
-        if (r.code !== 0) return { t: 'fail', reason: `The gate "${g.name}" failed (\`${g.cmd}\`, exit code ${r.code}).\n${tail(r.output, 4000)}` };
+        if (r.code !== 0) {
+          // A check that never ran says nothing about the code. The Builder is told so, and does not "fix" the app for it.
+          const setup = r.code === 126 || r.code === 127 || SETUP_TROUBLE.test(tail(r.output, 4000));
+          if (setup) say(atTask(task), 'gates', 'gate', 1, `${g.name} could not run. It looks like a setup problem, not a defect in the code.`);
+          return { t: 'fail', reason: setup
+            ? `The check "${g.name}" could not run (\`${g.cmd}\`, exit code ${r.code}). This is a setup problem, not a defect in the code.\n${tail(r.output, 4000)}\nFix the setup inside the worktree: install the dependencies, add the missing script or file. Do not change application code to get around it. If it cannot be fixed from the worktree, say so in your headline and stop.`
+            : `The gate "${g.name}" failed (\`${g.cmd}\`, exit code ${r.code}).\n${tail(r.output, 4000)}` };
+        }
       }
       return { t: 'pass' };
     },
@@ -650,7 +674,9 @@ export function createEngine(deps: EngineDeps) {
 
     async reviewer(task, env, slot, step) {
       const d = await git.diff(env.wt, env.base);
-      const { reply } = await ask('reviewer', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Designer notes', ctxOf(task.id).designer)}${diffPart(d)}\n\n## Your job\nReview the diff against the intent, the acceptance criteria, the decisions log and the review criteria. Only real defects are bugs. Then write the guide: why the change exists, then the files in reading order. Change nothing.` });
+      const weak = weakenedTests(d.text);
+      if (weak.length) say(atTask(task), 'guard', 'guardrail', 1, `The change removed or loosened tests: ${weak.join('; ')}`);
+      const { reply } = await ask('reviewer', task, { cwd: env.wt, signal: slot.ac.signal, step, prompt: `${brief(task)}${part('Designer notes', ctxOf(task.id).designer)}${part('Tests this change removed or loosened', weak.length ? `${list(weak)}\nA check weakened only so the work passes is a bug. Accept it only when the intent or the criteria require the old behaviour to go.` : '')}${diffPart(d)}\n\n## Your job\nReview the diff against the intent, the acceptance criteria, the decisions log and the review criteria. Only real defects are bugs. Then write the guide: why the change exists, then the files in reading order. Change nothing.` });
       await tidy(task, env);
       const group = (g: string) => reply.findings.filter(f => f.group === g).map(f => ({ text: f.text, file: f.file }));
       // Signal vs noise: a criterion the review names is a hit, and one it no longer names a round later was fixed.
@@ -908,6 +934,7 @@ export function createEngine(deps: EngineDeps) {
       return false;
     }
     await scribe(T(id), env);
+    setCtx(id, { verified: await git.workTree(env.wt).catch(() => null) });
     store.patch('tasks', id, { state: 'Review', needs: !ships ? null : deployTrouble(project.id) ? 'Ready. Shipping waits for the deploy settings to be fixed.' : below ? `Ready. It builds on ${below}, so ship that one first.` : null });
     say(atTask(task), 'system', 'system', 1, ships ? `${id} is ready for your review.` : `${id} is finished. Its report is in the log.`);
     store.toast(`${id} is ready for review.`);
@@ -928,6 +955,12 @@ export function createEngine(deps: EngineDeps) {
       say(atTask(task), 'you', 'user', 1, 'Approved.');
       const preset = presetById(task.preset);
       const env = await prepare(task);
+      // Approval is for the files the crew checked. Anything changed since then has to go through the line first.
+      const checked = ctxOf(id).verified;
+      if (checked && !preset.readOnly && await git.workTree(env.wt).catch(() => checked) !== checked) {
+        say(atTask(task), 'guard', 'guardrail', 1, 'The files changed after the crew checked them, so this approval was not used.');
+        throw new UserError('The files in this task changed after the crew checked them. Send it back so the new version is checked, then approve.', 409);
+      }
       if (!preset.readOnly && lineFor(task).includes('shipper')) {
         const r = await ship(task, env);
         if (!r.ok) { loopBack(id, r.reason, true); requeue(id); return T(id); }
@@ -1032,7 +1065,13 @@ export function createEngine(deps: EngineDeps) {
       if (out.t === 'rerun') continue;
       if (out.t === 'fail') {
         await snap();
-        if (!loopBack(id, out.reason, out.user)) return;
+        // The same stage failing for the same reason: once is a nudge to rethink, three in a row stops the task.
+        const sig = signature(task.at ?? '', out.reason), was = ctxOf(id).stall;
+        const n = !out.user && was?.sig === sig ? was.n + 1 : 1;
+        setCtx(id, { stall: { sig, n } });
+        if (n >= STALL_AT) { setCtx(id, { pendingReason: out.reason }); breach(id, 'stall'); return; }
+        const again = n > 1 ? `\n\nThis is the same failure as the round before, so the last fix did not work. Do not repeat it. Diagnose again: question the cause you assumed, the setup, and whether the check itself is right.` : '';
+        if (!loopBack(id, out.reason + again, out.user)) return;
         continue;
       }
       const next = line[line.indexOf(task.at!) + 1] ?? null;

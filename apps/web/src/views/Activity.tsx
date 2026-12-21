@@ -2,7 +2,7 @@ import { memo, useMemo, useState } from 'react';
 import type { ByteryEvent, EventKind, Who } from '../core.ts';
 import { api } from '../api.ts';
 import { useRoute } from '../router.ts';
-import { useList, useStore } from '../store.ts';
+import { toast, useList, useStore } from '../store.ts';
 import { VERB, count, cx, feedTime, nameOf, rendered, shortDate, whoName } from '../lib.ts';
 import { useFresh, useWindow } from '../components/hooks.ts';
 import { Avatar, Btn, Empty, Icon, PageHead, useAgents } from '../components/ui.tsx';
@@ -65,10 +65,10 @@ export const Activity = memo(function Activity({ project }: { project?: string }
         {filtered && <button type="button" className="link" onClick={() => setF({ p: project ?? '', who: '', kind: '' })}>Clear filters</button>}
       </div>
       {log ? <>
-        <p className="note with-av"><Avatar id="scribe" size={22} />Kept by {nameOf(ag, 'scribe', 'the scribe')} after each task. {nameOf(ag, 'reviewer', 'The reviewer')} reviews new changes against it.</p>
+        <p className="note with-av"><Avatar id="scribe" size={22} />Kept by {nameOf(ag, 'scribe', 'the scribe')} after each task. Every agent reads it, and {nameOf(ag, 'reviewer', 'the reviewer')} reviews new changes against it. Retire a decision that no longer holds.</p>
         {decided.length ? (
           <ul className="rows decisions">
-            {decided.map(d => <li className="row" key={d.id}><span className="mono faint">{shortDate(d.ts)}</span><span>{d.text}</span>{d.taskId ? <a className="chip mono" href={`#/run/${d.taskId}`}>{d.taskId}</a> : <span className="chip">You</span>}</li>)}
+            {decided.map(d => <li className="row" key={d.id}><span className="mono faint">{shortDate(d.ts)}</span><span>{d.text}</span>{d.taskId ? <a className="chip mono" href={`#/run/${d.taskId}`}>{d.taskId}</a> : <span className="chip">You</span>}<Btn variant="ghost" iconOnly icon="x" aria-label={`Retire this decision: ${d.text.slice(0, 60)}`} title="Retire: the crew stops following it" onClick={() => api.removeDecision(d.id).then(() => toast('Decision retired. The crew no longer follows it.'))} /></li>)}
           </ul>
         ) : <Empty panel title="No decisions recorded yet.">They appear here after the first task ships.</Empty>}
         {f.p ? (

@@ -239,6 +239,7 @@ function demoTransport(): Transport {
       case 'PATCH automations/:id': { const v = { ...find(snap.automations, rid!, 'automation'), ...b } as Automation; up('automations', v); return v; }
       case 'DELETE automations/:id': find(snap.automations, rid!, 'automation'); send({ t: 'remove', k: 'automations', id: rid! }); return { ok: true };
       case 'PATCH autopilot/:id': { const v = { ...find(snap.autopilot, rid!, 'autopilot switch'), on: !!b.on }; up('autopilot', v); return v; }
+      case 'DELETE decisions/:id': find(snap.decisions, rid!, 'decision'); send({ t: 'remove', k: 'decisions', id: rid! }); return { ok: true };
       case 'POST projects/:id/decisions': {
         const text = String(b.text || '').trim();
         if (!text) throw new Error('Write the decision first.');

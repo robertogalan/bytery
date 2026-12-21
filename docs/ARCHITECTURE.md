@@ -84,6 +84,7 @@ requires the session cookie; local mode needs no login but only answers the app 
 | PATCH `/api/automations/:id` | `{ on?, name?, trigger?, preset?, intent? }` | `Automation` |
 | DELETE `/api/automations/:id` | | `{ ok: true }` |
 | PATCH `/api/autopilot/:id` | `{ on }` | `Autopilot` |
+| DELETE `/api/decisions/:id` | | `{ ok }`: retires a decision, so no brief carries it any more |
 | POST `/api/projects/:id/decisions` | `{ text }` | `Decision` |
 | POST `/api/evals/run` | `{ only?: string[] }` | `EvalState` (progress arrives as `evals` messages) |
 | POST `/api/chat` | `{ text, projectId?, taskId? }` | `ChatMessage` (the reply arrives as an `upsert` on `chat`) |
@@ -124,6 +125,18 @@ requires the session cookie; local mode needs no login but only answers the app 
   closed. It, a user answer and a new decision all call
   `triage`, where the Chief rereads the open agent questions of the project and closes the ones the
   change settled.
+- Stalls: every failed stage leaves a signature (stage plus the telling lines of the reason, numbers
+  removed) in `ctx.stall`. The same signature a second round in a row adds "the last fix did not work,
+  diagnose again" to the loop-back. A third (`STALL_AT`) stops the task with a question from the Chief
+  (`STALL_OPTIONS`). A round the user starts resets the count.
+- Round history: from round 3 on the Builder's brief lists why each earlier round started, so a fix that
+  already failed is not tried again.
+- Checks that could not run (exit 126 or 127, a missing script or dependency: `SETUP_TROUBLE`) are sent
+  back as a setup problem, with the instruction not to change application code for it.
+- Weakened tests: `weakenedTests(diff)` names deleted test files, tests switched off and files that lost
+  more checks than they gained. The Reviewer gets the list and treats an unjustified one as a bug.
+- Checked files: reaching Review stores the tree of the worktree (`ctx.verified`). Approve refuses with
+  409 when the tree is different, so what ships is what the crew checked.
 - Per-project switches: `project.stagesOff` leaves out optional stages (security, tester, reviewer, qa; `OPTIONAL_STAGES`), and `project.guardrailsOff` adds to the guardrails that are off for every project. `project.logo` is a small data URL the web crops to 96 px.
 - Stacking: a task that starts while another task of the project waits in Review branches from that task's branch (`ctx.onto`), so a plan of several tasks builds one app and not one copy each. Its diff is taken against the task below, and it cannot ship before that one.
 - Default gates come from `detect()`: npm scripts for Node, and build and test commands for Rust, Go,

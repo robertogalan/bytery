@@ -72,6 +72,7 @@ export const api = {
   deleteAutomation: (id: string) => req<{ ok: true }>('DELETE', `/api/automations/${id}`).then(r => { apply({ t: 'remove', k: 'automations', id }); return r; }),
   setAutopilot: (id: Autopilot['id'], on: boolean) => optimistic('autopilot', id, { on }, () => req<Autopilot>('PATCH', `/api/autopilot/${id}`, { on })),
 
+  removeDecision: (id: string) => req<{ ok: true }>('DELETE', `/api/decisions/${id}`).then(r => { apply({ t: 'remove', k: 'decisions', id }); return r; }),
   addDecision: (projectId: string, text: string) => land('decisions', req<Decision>('POST', `/api/projects/${projectId}/decisions`, { text })),
   runEvals: (only?: string[]) => req<EvalState>('POST', '/api/evals/run', only ? { only } : {}).then(v => { if (!get().snap?.evals.running) apply({ t: 'evals', v }); return v; }),
   chat: (text: string, ctx: { projectId?: string; taskId?: string }) => land('chat', req<ChatMessage>('POST', '/api/chat', { text, ...ctx })),

@@ -234,6 +234,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.post('/api/projects/:id/promote', async req => { await engine.promote(id(req)); return { ok: true }; });
   app.post('/api/projects/:id/tasks', async req => { const b = S.tasks.parse(req.body); return engine.fileTasks(id(req), b.intent, b.preset); });
+  app.delete('/api/decisions/:id', async req => { need(store.get('decisions', id(req)), 'decision'); store.remove('decisions', id(req)); return { ok: true }; });
   app.post('/api/projects/:id/decisions', async req => {
     const p = need(store.get('projects', id(req)), 'project');
     const d = store.put('decisions', { id: uid('d'), projectId: p.id, ts: Date.now(), text: S.decision.parse(req.body).text, taskId: null });
