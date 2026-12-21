@@ -194,8 +194,15 @@ test('the route transition runs and never leaves the view hidden', async ({ page
   // One navigation: the view cross-fades for about 180 ms through a view transition.
   const ran = await page.evaluate(async () => {
     location.hash = '#/activity';
-    await new Promise(r => setTimeout(r, 60));
-    return document.getAnimations().filter(a => (a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')).map(a => `${(a as CSSAnimation).animationName}:${a.effect?.getComputedTiming().duration}`);
+    // Sampled every frame: on a slow machine the transition starts later than any fixed wait.
+    const seen = new Set<string>(), end = Date.now() + 1500;
+    while (Date.now() < end && !seen.size) {
+      await new Promise(r => requestAnimationFrame(r));
+      for (const a of document.getAnimations()) if ((a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')) seen.add(`${(a as CSSAnimation).animationName}:${a.effect?.getComputedTiming().duration}`);
+    }
+    await new Promise(r => requestAnimationFrame(r));
+    for (const a of document.getAnimations()) if ((a.effect as KeyframeEffect | null)?.pseudoElement?.includes('view-transition')) seen.add(`${(a as CSSAnimation).animationName}:${a.effect?.getComputedTiming().duration}`);
+    return [...seen];
   });
   expect(ran).toEqual(expect.arrayContaining(['vt-in:180']));
 
