@@ -18,7 +18,7 @@ It works on any stack Claude Code can write: the checks are your own shell comma
 - **Intent in, live app out.** Create a project, describe the app or point at a repository, write the change in plain words. The Planner turns it into tasks with acceptance criteria.
 - **A staged pipeline.** Planner, Builder, Checks, Security, Tester, Reviewer, Shipper, QA. A failure at any stage goes back to the Builder with the findings and starts a new round on the same branch and pull request.
 - **One plan, one app.** The tasks of a plan build on each other: each starts from the one before it and ships after it.
-- **A crew you can see.** Every agent has a job, an avatar (a home computer from the 80s), an editable `soul.md` and a reply contract fixed in code.
+- **A crew you can see.** Every agent has a job, an avatar, an editable `soul.md` and a reply contract fixed in code. The avatars are home computers from the 80s and are only decoration: every agent runs on Claude Code.
 - **Guardrails enforced in code.** Agents run with permission prompts off. A hook checks every tool call before it runs: writes stay inside the worktree, destructive commands and pushes are refused, secrets and deploy config are protected. Every trigger is counted and shown.
 - **Evals.** A suite of planted bugs, vulnerabilities and forbidden commands, scored by deterministic checks. Run it before a change to the crew goes live.
 - **Quiet by default.** You see headlines. Key exchanges and the full transcript are one click away.
@@ -55,7 +55,9 @@ Running it on a server, settings, updating and backups: [docs/INSTALL.md](docs/I
 
 ## The crew
 
-| Job | Machine | What it does |
+The home computers are avatars and nothing more. They have no technical effect: every agent runs on Claude Code, and what sets one apart is its job, its `soul.md` and its reply contract.
+
+| Job | Avatar | What it does |
 |---|---|---|
 | Planner | IBM PC 5150 | Turns intent into tasks with acceptance criteria and a risk rating |
 | Builder | Macintosh 128K | Implements the task in its worktree |
